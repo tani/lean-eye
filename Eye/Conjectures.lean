@@ -1,0 +1,119 @@
+import Lean
+
+/-!
+Suggest algebraic laws from the signatures of calls visible in a goal and
+in the right sides of their defining equations. The output is syntax only.
+Each suggested proposition must be proved before it may be used.
+-/
+
+open Lean Lean.Meta
+
+namespace Eye
+namespace Discovery
+
+private structure Op where
+  fn : Expr
+  carrier : Expr
+  arity : Nat
+
+/-- Retain homogeneous unary and binary operations. Resolve the fixed parameters
+from the occurrence, including universe and implicit type arguments. -/
+private def operation? (e : Expr) : MetaM (Option Op) := do
+  let .const n _ := e.getAppFn | return none
+  let .defnInfo info ← getConstInfo n | return none
+  let arity := info.type.getForallArity
+  if arity != e.getAppNumArgs || info.safety != .safe then return none
+  for k in [2, 1] do
+    if arity < k then continue
+    let fn := mkAppN e.getAppFn (e.getAppArgs.extract 0 (arity - k))
+    if fn.hasLooseBVars || fn.hasMVar then continue
+    let some op ← forallTelescope (← inferType fn) fun xs ty => do
+      if xs.size != k || ty.hasLooseBVars || ty.hasMVar || xs.any (ty.containsFVar ·.fvarId!) then
+        return none
+      let .const c _ := ty.getAppFn | return none
+      let .inductInfo _ ← getConstInfo c | return none
+      if ← isProp ty then return none
+      for x in xs do
+        unless ← isDefEq (← inferType x) ty do return none
+      return some (Op.mk fn ty k)
+      | continue
+    return some op
+  return none
+
+private def collect (e : Expr) (ops : Array Op) : MetaM (Array Op) := do
+  let pairs ← IO.mkRef ops
+  e.forEach fun t => do
+    if t.isApp then
+      if let some op ← operation? t then
+        pairs.modify fun ps => if ps.any (·.fn == op.fn) then ps else ps.push op
+  pairs.get
+
+/-- A single hop along definitions suffices to find a hidden binary operation
+in a recursive equation for a unary function. Fresh pattern metavariables
+are confined to this call and never occur in a returned operation. -/
+private def dependencies (op : Op) (ops : Array Op) : MetaM (Array Op) := do
+  let .const n lvls := op.fn.getAppFn | return ops
+  let some eqns ← getEqnsFor? n | return ops
+  let mut result := ops
+  for eqn in eqns do
+    let info ← getConstInfo eqn
+    if info.numLevelParams != lvls.length then continue
+    let type ← instantiateTypeLevelParams info.toConstantVal lvls
+    result ← withoutModifyingState do
+      let (_, _, body) ← forallMetaTelescope type
+      let some (_, lhs, rhs) := body.eq? | return result
+      unless lhs.isAppOf n && lhs.getAppNumArgs == op.fn.getAppNumArgs + op.arity do
+        return result
+      let pre := mkAppN lhs.getAppFn (lhs.getAppArgs.extract 0 op.fn.getAppNumArgs)
+      unless ← isDefEq pre op.fn do return result
+      collect (← instantiateMVars rhs) result
+  return result
+
+private def constants (carrier : Expr) : MetaM (Array Expr) := do
+  let .const c lvls := carrier.getAppFn | return #[]
+  let .inductInfo info ← getConstInfo c | return #[]
+  let mut result := #[]
+  for ctor in info.ctors do
+    let .ctorInfo ct ← getConstInfo ctor | continue
+    if ct.numFields != 0 then continue
+    let v := mkAppN (mkConst ctor lvls) (carrier.getAppArgs.extract 0 info.numParams)
+    if ← isDefEq (← inferType v) carrier then result := result.push v
+  return result
+
+private def laws (op : Op) (ops : Array Op) : MetaM (Array Expr) :=
+  withLocalDeclD `x op.carrier fun x =>
+  withLocalDeclD `y op.carrier fun y =>
+  withLocalDeclD `z op.carrier fun z => do
+    let mut out := #[]
+    let f := mkApp2 op.fn
+    for k in ← constants op.carrier do
+      out := out.push (← mkForallFVars #[x] (← mkEq (f x k) x))
+      out := out.push (← mkForallFVars #[x] (← mkEq (f k x) x))
+    out := out.push (← mkForallFVars #[x, y, z] (← mkEq (f (f x y) z) (f x (f y z))))
+    for u in ops do
+      if u.arity != 1 || !(← isDefEq u.carrier op.carrier) then continue
+      let g := mkApp u.fn
+      out := out.push (← mkForallFVars #[x, y] (← mkEq (g (f x y)) (f (g y) (g x))))
+      out := out.push (← mkForallFVars #[x, y] (← mkEq (g (f x y)) (f (g x) (g y))))
+    return out
+
+end Discovery
+
+/-- Generate conjectures, never assumptions. Generalize exactly the outer
+binders that the generated statement depends on. -/
+def conjectures (target : Expr) : MetaM (Array Expr) :=
+  forallTelescope target fun binders body => do
+    let seeds ← Discovery.collect body #[]
+    let mut ops := seeds
+    for op in seeds do
+      ops ← Discovery.dependencies op ops
+    let mut out := #[]
+    for op in ops do
+      if op.arity != 2 then continue
+      for law in ← Discovery.laws op ops do
+        let stmt ← mkForallFVars binders law (usedOnly := true)
+        unless stmt.hasMVar || stmt.hasLooseBVars || stmt == target || out.contains stmt do
+          out := out.push stmt
+    return out
+
+end Eye

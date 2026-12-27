@@ -1,0 +1,15 @@
+name = "Eye"
+version = "0.1.0"
+defaultTargets = ["Eye", "Audit"]
+
+[[lean_lib]]
+name = "Eye"
+
+[[lean_lib]]
+name = "Tests"
+
+[[lean_lib]]
+name = "Bench"
+
+[[lean_lib]]
+name = "Audit"
