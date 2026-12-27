@@ -4,6 +4,7 @@ defaultTargets = ["Eye", "Audit"]
 
 [[lean_lib]]
 name = "Eye"
+globs = ["Eye", "Eye.+"]
 
 [[lean_lib]]
 name = "Tests"

@@ -31,7 +31,9 @@ private def suite : List Name := [
   ``EyeBench.INSERT_COMM, ``EyeBench.DISJOINT_SYM]
 
 private def checks : List Name := [
-  ``Eye.decodeExpr_encodeExpr, ``Eye.stream_coverage,
+  ``Eye.eye_iff_config, ``Eye.bare_iff, ``Eye.Configured.iff_of_coverage,
+  ``Eye.EnumerationConfig.coverage, ``Eye.EnumerationConfig.default_decode,
+  ``Eye.witness_bound_config, ``Eye.decodeExpr_encodeExpr, ``Eye.stream_coverage,
   ``Eye.scan_fair, ``Eye.witness_bound,
   ``Eye.sound, ``Eye.complete, ``Eye.single_iff,
   ``Eye.unbounded_iff, ``Eye.block_total, ``Eye.resume,
