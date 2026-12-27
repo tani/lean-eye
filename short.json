@@ -1,0 +1,5 @@
+{
+  "Basic/Logic/Basic": {"420":"Decidable.imp_or'", "555":"heq_comm, heq_iff_exists_eq_cast, eq_comm", "797":"Subsingleton.elim"},
+  "Data/Nat/Basic": {"70":"Nat.pow_left_inj", "73":"Nat.pow_le_pow_iff_right, le_antisymm_iff", "77":"Nat.pow_div", "134":"not_dvd_of_pos_of_lt", "145":"dvd_sub_iff_left"},
+  "Data/List/Basic": {"124":"length_eq_two", "153":"insert_neg, singleton_eq", "384":"dropLast_concat_getLast", "464":"mem_iff_getElem", "473":"mem_iff_getElem", "508":"length_dropLast, length_eq_zero_iff", "587":"idxOf_append_of_mem","592":"idxOf_lt_length_iff", "609":"IsPrefix.mem_iff_idxOf_lt_length","614":"dropLast_eq_take, mem_take_iff_idxOf_lt", "618":"IsPrefix.idxOf_eq_of_mem", "649":"ext_getElem?, getElem?_eq_none","654":"ext_get", "982":"filter_map, comp_def","1041":"map_erase", "1062":"map_foldl_erase, foldl_map, diff_eq_foldl"}
+}

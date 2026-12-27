@@ -1,0 +1,38 @@
+{
+  "Data/List/Basic": {
+    "68": "mem_cons.mp h",
+    "222": "eq_replicate_iff, subset_def",
+    "432": "Option.mem_def.mp h",
+    "455": "cons_head!_tail h, mem_cons_self",
+    "464": "@mem_iff_getElem α",
+    "473": "@mem_iff_getElem α",
+    "531": "cons_sublist_cons'",
+    "560": "idxOf_eq_length (a := a) (l := l), idxOf_lt_length (a := a) (l := l)",
+    "802": "eq_nil_or_concat l, concat_eq_append",
+    "913": "@countP_eq_length_filter α, l.length_eq_countP_add_countP f",
+    "955": "filter_cons",
+    "999": "Bool.and_comm",
+    "1032": "length_erase_of_mem h, length_pos_of_mem h",
+    "1154": "List.disjoint_left, fun a => p.mem_iff (a := a)",
+    "1158": "List.disjoint_right, fun a => p.mem_iff (a := a)",
+    "1183": "range'_succ, replicate_succ",
+    "1188": "mem_range'.mp hx",
+    "124": "length_eq_two (l := l)",
+    "153": "@insert_neg α _, @singleton_eq α, mem_singleton",
+    "384": "dropLast_concat_getLast (ne_nil_of_mem ha)",
+    "508": "length_dropLast (xs := l), length_eq_zero_iff",
+    "518": "dropLast_eq_nil_iff, cons_head_tail, head_dropLast",
+    "592": "hl.idxOf_le a, hl.idxOf_eq_of_mem (a := a), idxOf_lt_length_iff (a := a) (l := l₁)",
+    "609": "(l.take_prefix n).mem_iff_idxOf_lt_length a, idxOf_lt_length_of_mem ha",
+    "614": "dropLast_eq_take (l := l), mem_take_iff_idxOf_lt (n := l.length - 1) ha",
+    "618": "idxOf_lt_length_of_mem ha, (dropLast_prefix l).idxOf_eq_of_mem ha"
+  },
+  "Data/Nat/Basic": {
+    "63": "Nat.div_div_eq_div_mul, Nat.mul_comm",
+    "77": "Nat.pow_div (one_le_iff_ne_zero.mpr ha) (Nat.pos_iff_ne_zero.mpr hx)"
+  },
+  "Basic/Logic/Basic": {
+    "928": "or_and_right, exists_or",
+    "1126": "beq_ext inst1 inst2, @beq_eq_decide α"
+  }
+}
