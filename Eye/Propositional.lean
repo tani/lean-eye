@@ -1,4 +1,7 @@
-import Init
+module
+public import Init
+
+@[expose] public section
 
 /-!
 A reflective tautology checker. Compiling with a success and a failure

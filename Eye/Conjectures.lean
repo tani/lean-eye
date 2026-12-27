@@ -1,4 +1,8 @@
-import Lean
+module
+public import Lean
+public meta import Lean
+
+public meta section
 
 /-!
 Suggest algebraic laws from the signatures of calls visible in a goal and

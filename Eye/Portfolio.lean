@@ -1,6 +1,12 @@
-import Eye.Driver
-import Eye.Reflect
-import Eye.Conjectures
+module
+public import Eye.Driver
+public import Eye.Reflect
+public import Eye.Conjectures
+public meta import Eye.Driver
+public meta import Eye.Reflect
+public meta import Eye.Conjectures
+
+public meta section
 
 namespace Eye
 open Lean Meta Elab Tactic
@@ -20,6 +26,11 @@ def captureScope (targets : Array Expr) : TacticM Scope := do
     | some v => collectLevelParams a v
     | none => a) (targets.foldl collectLevelParams {})
   return ⟨← getEnv, lctx, u.params ++ (← Term.getLevelNames).toArray⟩
+
+register_option eye.split : Bool := {
+  defValue := true
+  descr := "Try additional case splits and simplify hypotheses in each branch"
+}
 
 namespace Portfolio
 
@@ -73,21 +84,30 @@ private def definitions (t : Expr) (facts : List Fact) : MetaM (Array Ident) := 
           ns := ns.push n
   return ns.map mkCIdent
 
-private def induction? (t : Expr) (finish : Syntax) : TacticM (Option Expr) :=
+private def induction? (t : Expr) (finish : Syntax) (casesOnly := false) : TacticM (Option Expr) :=
   attempt do
     let root ← mkFreshExprSyntheticOpaqueMVar t
     let (_, g) ← root.mvarId!.intros
     g.withContext do
       let body ← g.getType
       for h in ← getLCtx do
-        if h.isImplementationDetail || !body.containsFVar h.fvarId || (← isProp h.type) then
+        if h.isImplementationDetail then continue
+        let proof ← isProp h.type
+        if proof then
+          -- Equality elimination can refine other hypotheses even when the
+          -- equality proof does not occur in the goal.
+          unless casesOnly && (h.type.isAppOf ``HEq || h.type.isAppOf ``Eq) do continue
+        else if !body.containsFVar h.fvarId then
           continue
         let .const n _ := (← whnf h.type).getAppFn | continue
         let some (.inductInfo _) := (← getEnv).find? n true | continue
         let result ← attempt do
-          let gs ← g.induction h.fvarId (mkRecName n) #[]
-          for sub in gs do
-            unless (← evalTacticAt finish sub.mvarId).isEmpty do return none
+          let goals ← if casesOnly then
+              pure ((← g.cases h.fvarId).map (·.mvarId))
+            else
+              pure ((← g.induction h.fvarId (mkRecName n) #[]).map (·.mvarId))
+          for goal in goals do
+            unless (← evalTacticAt finish goal).isEmpty do return none
           return some root
         if result.isSome then return result
       return none
@@ -111,6 +131,7 @@ private def propose (t : Expr) (defs : Array Ident) (cheap : Bool) : TacticM (Op
   if let some p ← byTactic? t (← `(tactic| omega)) then return some p
   let symbols := t.getUsedConstants
   if symbols.contains ``Classical.epsilon then
+    if let some p ← byTactic? t (← `(tactic| (intro h; apply (h _).mp; apply Classical.epsilon_spec; exact ⟨_, (h _).mpr rfl⟩))) then return some p
     let choice ← `(tactic| (intros; solve_by_elim (config := { maxDepth := 8 })
       [Classical.epsilon_spec, Iff.mp, Iff.mpr, Exists.intro, Eq.refl]))
     if let some p ← byTactic? t choice then return some p
@@ -126,7 +147,15 @@ private def propose (t : Expr) (defs : Array Ident) (cheap : Bool) : TacticM (Op
       let exp ← `(tactic| simp only [*, Nat.add_succ, Nat.add_zero, Nat.mul_one,
         Nat.pow_zero, Nat.pow_succ] <;> ac_rfl)
       if let some p ← induction? t exp then return some p
-  byTactic? t (← `(tactic| grind (gen := 4)))
+  if let some p ← byTactic? t (← `(tactic| grind (gen := 4))) then return some p
+  if eye.split.get (← getOptions) then
+    let finish ← `(tactic| (try simp_all) <;> first | rfl | assumption | omega | grind (gen := 4))
+    if let some p ← byTactic? t finish then return some p
+    if let some p ← induction? t finish true then return some p
+    if let some p ← induction? t finish then return some p
+    let parts ← `(tactic| constructor <;> intros <;> (try simp_all) <;> grind (gen := 4))
+    if let some p ← byTactic? t parts then return some p
+  return none
 
 private def underFacts (facts : List Fact) (xs : Array Expr)
     (k : Array Expr → TacticM (Option Expr)) : TacticM (Option Expr) :=
@@ -166,9 +195,9 @@ def saturate (statements : Array Expr) (init : List Fact) (cheap := false) :
   return facts
 
 /-- Automatic laws are optional. Input obligations are always retained. -/
-def prepare (target : Expr) (claims : Array Expr) (given : List Fact) (discover : Bool) :
+def prepare (target : Expr) (claims : Array Expr) (supplied : List Fact) (discover : Bool) :
     TacticM (Expr → List Expr) := do
-  let mut facts ← saturate claims given
+  let mut facts ← saturate claims supplied
   let mut goal ← tryProof target facts
   if discover && (goal.isNone || claims.any fun c => !facts.any (·.statement == c)) then
     let mut guesses := #[]

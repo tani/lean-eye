@@ -1,5 +1,10 @@
-import Lean
-import Eye.Propositional
+module
+public import Lean
+public import Eye.Propositional
+public meta import Lean
+public meta import Eye.Propositional
+
+public meta section
 
 /-!
 Connect the verified Boolean procedure to Lean goals. The reifier is a

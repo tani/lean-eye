@@ -1,5 +1,8 @@
-import Eye.Kernel
-import Eye.Grammar
+module
+public import Eye.Kernel
+public import Eye.Grammar
+
+@[expose] public section
 
 /-! Reject loose indices in the wire tree *before* constructing raw Lean
 bound variables. Lean caches their range in a limited number of bits.
@@ -36,6 +39,6 @@ theorem decodeCandidate_encodeExpr {s : Scope} {t p : Expr} (h : Proves s t p) :
   simp only [admissible, Bool.and_eq_true] at ha
   have ok := indicesOK_of_inScope ha.1.2
   have wire : unpack (encodeExpr p) = some (exprPut p) := unpack_pack _
-  simp only [decodeCandidate, wire, ok, if_true, decodeExpr_encodeExpr]
+  simp only [decodeCandidate, wire, ok, ite_true, decodeExpr_encodeExpr]
 
 end Eye

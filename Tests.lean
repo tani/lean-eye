@@ -29,7 +29,7 @@ example (P : Prop) (p : P) : P := by eye!
 -- Syntax coverage does not give a free pass to ill-typed terms.
 private def sample : Expr :=
   .mdata { entries := [(`source, .ofSyntax (.node .none `κ #[.atom .none "語",
-    .ident .none "変数".toSubstring `α [.decl `b ["c"]]])), (`offset, .ofInt (-43))] }
+    .ident .none "変数".toRawSubstring `α [.decl `b ["c"]]])), (`offset, .ofInt (-43))] }
     (.lam `x (.sort (.imax (.param `u) (.succ .zero)))
       (.proj `Pair 0 (.bvar 0)) .strictImplicit)
 #guard (decodeExpr (encodeExpr sample)).map encodeExpr == some (encodeExpr sample)
@@ -129,4 +129,58 @@ example : True := by
   fail_if_success eye [∀ a b, mirror (joinWord a b) = joinWord (mirror a) (mirror b)]
   eye
 
+end EyeTests
+
+set_option eye.split true in
+example {α β γ : Sort u} {f : α → γ} {g : β → γ} {x : α} {y : β}
+    (hf : HEq f g) (hx : HEq x y) : f x = g y := by
+  fail_if_success eye (fuel := 0)
+  eye
+
+section Sketches
+
+-- Local assumptions introduced by the term are available only in its holes.
+example (P Q : Prop) : P ∧ Q → Q ∧ P := by
+  eye [fun h => And.intro ?_ ?_]
+
+example (P : Prop) (h : P) : P ∧ P := by
+  fail_if_success eye (fuel := 0) [And.intro ?_ ?_]
+  fail_if_success eye [And.intro ?_ ?_, False]
+  fail_if_success eye [And.intro ?_ ?_, And.intro ?_ ?_]
+  eye [And.intro ?_ ?_, P]
+
+example : True := by
+  fail_if_success eye [(fun (_ : False) => True.intro) ?_]
+  fail_if_success eye [(fun (_ : Nat) => True.intro) ?_]
+  eye
+
+end Sketches
+
+namespace EyeTests
+open Lean Meta Eye
+
+-- Two independent universe parameters and a polymorphic class argument.
+example {α : Type u} {β : Type v} (xs : List α) (f : α → β) :
+    (xs.map f).length = xs.length := by eye [List.length_map]
+
+example {α : Type u} [BEq α] [LawfulBEq α] (a : α) :
+    (a == a) = true := by eye [beq_iff_eq]
+
+-- Check the actual specializer independently of simp and library search.
+run_meta do
+  let goal ← inferType (mkApp2 (mkConst ``Nat.add_comm) (mkNatLit 7) (mkNatLit 3))
+  let some (_, t, _) := goal.eq? | throwError "expected equality"
+  let ps ← Enhanced.specialize ``Nat.add_comm #[t]
+  unless ps.any (accepts ⟨← getEnv, ← getLCtx, #[]⟩ goal) do
+    throwError "no well-scoped specialization"
+
+example (P Q : Prop) (h : P → Q) (k : Q → P) : True := by
+  fail_if_success eye [And.intro ?_ ?_]
+  fail_if_success eye [(fun (_ : P ∧ Q) => True.intro) ?_]
+  eye
+
+-- Reusing a result must not leak the first branch's local assumption.
+example (P Q : Prop) : True ∨ (P ∧ Q) := by
+  fail_if_success eye [(fun (_ : (P → P) ∧ (Q → P)) => (Or.inl True.intro : True ∨ (P ∧ Q))) (And.intro ?_ ?_)]
+  eye
 end EyeTests

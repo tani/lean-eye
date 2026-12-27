@@ -1,1 +1,2 @@
-import Eye.Tactic
+module
+public import Eye.Tactic

@@ -1,4 +1,7 @@
-import Eye.Kernel
+module
+public import Eye.Kernel
+
+@[expose] public section
 
 /-!
 Fair dovetailing. The decoder is a parameter here so that the provenance of

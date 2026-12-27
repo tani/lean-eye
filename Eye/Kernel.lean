@@ -1,4 +1,7 @@
-import Lean
+module
+public import Lean
+
+@[expose] public section
 
 /-! The boundary with Lean's own type checker. The search never adds declarations. -/
 namespace Eye
@@ -50,7 +53,7 @@ def Derivable (s : Scope) (target : Expr) : Prop := ∃ e, Proves s target e
 def accepts (s : Scope) (target e : Expr) : Bool :=
   admissible s target e &&
   match Kernel.check s.env s.locals e with
-  | .ok ty => !ty.hasMVar && Kernel.isDefEqGuarded s.env s.locals ty target
+  | .ok ty => !ty.hasMVar && (if let .ok b := Kernel.isDefEq s.env s.locals ty target then b else false)
   | .error _ => false
 
 theorem accepts_iff (s : Scope) (t e : Expr) :
@@ -60,7 +63,6 @@ theorem accepts_iff (s : Scope) (t e : Expr) :
   | error => simp
   | ok ty =>
     simp only [Bool.and_eq_true, Bool.not_eq_true', Except.ok.injEq, exists_eq_left']
-    unfold Kernel.isDefEqGuarded
     cases Kernel.isDefEq s.env s.locals ty t <;> simp
 
 end Eye

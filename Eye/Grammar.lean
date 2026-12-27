@@ -1,7 +1,10 @@
-import Eye.Encoding
+module
+public import Eye.Encoding
+
+@[expose] public section
 
 /-!
-A syntax codec for the Lean 4.19 kernel expression datatype.
+A syntax codec for the Lean 4.37 kernel expression datatype.
 The proof uses propositional equality on the original expression,
 including source metadata and binder annotations.
 -/
@@ -87,9 +90,9 @@ instance : Codec (List α) where
 end Lists
 
 instance : Codec String where
-  put s := put s.data
-  get x := String.mk (get x)
-  correct := by intro ⟨s⟩; simp
+  put s := put s.toList
+  get x := String.ofList (get x)
+  correct := by intro s; simp
 
 def namePut : Name → Tree
   | .anonymous => leaf 0
@@ -109,15 +112,15 @@ instance : Codec Name where
     change nameGet (namePut x) = x
     induction x <;> simp_all only [namePut, nameGet, get_put]
 
-instance : Codec String.Pos where
+instance : Codec String.Pos.Raw where
   put p := put p.byteIdx
   get t := ⟨get t⟩
   correct := by intro ⟨n⟩; simp
 
-instance : Codec Substring where
+instance : Codec Substring.Raw where
   put s := put (s.str, s.startPos, s.stopPos)
   get t :=
-    let p : String × String.Pos × String.Pos := get t
+    let p : String × String.Pos.Raw × String.Pos.Raw := get t
     ⟨p.1, p.2.1, p.2.2⟩
   correct := by intro ⟨s, a, b⟩; simp
 

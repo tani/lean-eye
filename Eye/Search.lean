@@ -1,5 +1,8 @@
-import Eye.Schedule
-import Eye.Preflight
+module
+public import Eye.Schedule
+public import Eye.Preflight
+
+@[expose] public section
 
 namespace Eye
 open Lean
@@ -22,7 +25,7 @@ def stream (xs : Array Expr) (n : Nat) : Option Expr :=
 
 theorem stream_coverage (xs : Array Expr) {s : Scope} {t e : Expr} (hp : Proves s t e) :
     stream xs (2 * encodeExpr e + 1) = some e := by
-  simp [stream, decodeCandidate_encodeExpr hp, show (2 * encodeExpr e + 1) % 2 ≠ 0 by omega,
+  simp [stream, decodeCandidate_encodeExpr hp,
     show (2 * encodeExpr e + 1) / 2 = encodeExpr e by omega]
 
 /-- This exact function is used by the tactic on both required lemmas and goal. -/

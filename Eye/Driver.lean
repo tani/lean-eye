@@ -1,4 +1,7 @@
-import Eye.Deepening
+module
+public import Eye.Deepening
+
+@[expose] public section
 
 namespace Eye
 open Lean
@@ -32,7 +35,7 @@ theorem block_total (s : Scope) (js : List Job) (i : Nat) :
   | succ m ih =>
     intro k eq
     have hp : pause k = false := by simp [pause]; omega
-    rw [drive.eq_1, if_neg (by simp [hp])]
+    rw [drive.eq_1, ite_eq_right (by simp [hp])]
     cases h : search s js (2 ^ k) with
     | none => exact ih (k+1) (by omega)
     | some ps => exact .inl ⟨ps, rfl⟩

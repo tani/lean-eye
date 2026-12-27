@@ -1,4 +1,7 @@
-import Eye.Search
+module
+public import Eye.Search
+
+@[expose] public section
 
 /-!
 A resumable least-fixed-point driver. The tactic runs this exact function

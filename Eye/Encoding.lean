@@ -1,4 +1,7 @@
-import Lean.Expr
+module
+public import Lean.Expr
+
+@[expose] public section
 
 /-!
 A finite binary code for trees with natural-number leaves. The use of
