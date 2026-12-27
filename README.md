@@ -5,6 +5,8 @@
 Lean 4 で、目標と補題の命題を渡して証明項を探索する実験的なタクティックです。
 Lean 4.37.1 で検証しました。Mathlib や外部の証明器は不要です。
 
+[構成と完全性](docs/architecture.md) · [全オプション](docs/options.md) · [実験手順と前提候補の比較](docs/experiments.md)
+
 ## 実行
 
 Lean のツールチェーンを利用できる環境で、このディレクトリから実行します。
@@ -68,7 +70,7 @@ theorem reverseTwice {α : Type u} (xs : List α) : rev (rev xs) = xs := by
 | `eye_enum`、`eye_enum!` | 高速な探索を省き、局所項と式の列挙のみで探索 |
 | `eye_prop` | 古典命題論理の判定器を反映して証明 |
 
-各ラウンドで優先候補を検査し、解けなければ同じ位置の列挙候補も検査します。
+既定では各ラウンドで優先候補を検査し、解けなければ同じ位置の列挙候補も検査します。
 偶数位置は局所変数とそれらの一段の関数適用、奇数位置は任意の Lean 式の符号に対応します。
 高速な探索では命題論理、簡約、合同推論、`grind`、`omega`、構造帰納法などを組み合わせます。
 代数的な補題候補は型と再帰方程式から生成します。単位律、結合律、準同型・反準同型が対象です。
@@ -81,7 +83,7 @@ theorem reverseTwice {α : Type u} (xs : List α) : rev (rev xs) = xs := by
 
 ## 完全性定理
 
-[Driver.lean](Eye/Driver.lean) の主定理は次の形です。
+[Driver.lean](Eye/Core/Driver.lean) の主定理は次の形です。
 
 ```lean
 theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
@@ -91,7 +93,7 @@ theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
 ```
 
 `s` は固定した環境・局所文脈・利用可能な宇宙パラメーターです。
-`Derivable s t` は [Kernel.lean](Eye/Kernel.lean) で定義した次の条件を満たす式 `e` が存在することです。
+`Derivable s t` は [Kernel.lean](Eye/Core/Kernel.lean) で定義した次の条件を満たす式 `e` が存在することです。
 
 1. 式と目標に未解決のメタ変数がなく、候補の束縛変数、自由変数、定数、宇宙が許容範囲にあること。候補中の直接の `sorryAx`、unsafe 定数、実装用の局所変数などを除外します。
 2. `Lean.Kernel.check` が `e` の型を返し、型にメタ変数がないこと。
@@ -110,12 +112,12 @@ theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
 
 | ファイル | 機械検証した内容 |
 |---|---|
-| [Encoding.lean](Eye/Encoding.lean)、[Grammar.lean](Eye/Grammar.lean) | `decodeExpr (encodeExpr e) = some e`。宇宙、名前、束縛子情報、メタデータ内の構文を含む全 `Lean.Expr` |
-| [Preflight.lean](Eye/Preflight.lean) | 構築前の束縛変数検査は許容される証明項を落とさない |
-| [Schedule.lean](Eye/Schedule.lean) | 失敗した窓では両方の候補列を調べたこと、成功の安定性、複数義務の処理 |
-| [Search.lean](Eye/Search.lean) | 具体的な列挙の被覆性、有限予算版の成功と導出可能性の同値、必要予算の上界 |
-| [Deepening.lean](Eye/Deepening.lean)、[Driver.lean](Eye/Driver.lean) | 最小不動点としての無制限探索、再開時の保存性、実行ブロック列の健全性・完全性 |
-| [Propositional.lean](Eye/Propositional.lean) | 古典命題論理の判定器について、全付値で真であることと判定成功の同値 |
+| [Encoding.lean](Eye/Core/Encoding.lean)、[Grammar.lean](Eye/Core/Grammar.lean) | `decodeExpr (encodeExpr e) = some e`。宇宙、名前、束縛子情報、メタデータ内の構文を含む全 `Lean.Expr` |
+| [Preflight.lean](Eye/Core/Preflight.lean) | 構築前の束縛変数検査は許容される証明項を落とさない |
+| [Schedule.lean](Eye/Core/Schedule.lean) | 失敗した窓では両方の候補列を調べたこと、成功の安定性、複数義務の処理 |
+| [Search.lean](Eye/Core/Search.lean) | 具体的な列挙の被覆性、有限予算版の成功と導出可能性の同値、必要予算の上界 |
+| [Deepening.lean](Eye/Core/Deepening.lean)、[Driver.lean](Eye/Core/Driver.lean) | 最小不動点としての無制限探索、再開時の保存性、実行ブロック列の健全性・完全性 |
+| [Propositional.lean](Eye/Logic/Propositional.lean) | 古典命題論理の判定器について、全付値で真であることと判定成功の同値 |
 
 例えば証明項 `e` が存在すれば、単一の目標について `2 * encodeExpr e + 2` ラウンドでの成功が保証されます。
 これは有限性の証拠で、ごく小さな式でも非常に大きな数になり得ます。実用上の高速化は、主に列挙の前に作る候補によります。
@@ -126,7 +128,7 @@ theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
 - [Bench.lean](Bench.lean) では、HOL Light に由来する論理・自然数・リスト・集合各12問、計48問を Lean に移し、すべて `by eye` で証明しました。
 - これは開発用の問題です。Lean の標準定理や既定の簡約規則が使えます。一部の命題には既存のライブラリ定理が直接適用できます。HOL.jl の依存関係を再現した比較実験や、未知問題への汎化評価には使えません。
 - [Tests.lean](Tests.lean) は自作関数の二重反転、リスト以外の帰納型、発見の有無、逆順の補題、偽・循環補題の拒否、無効な証明候補、列挙の境界、再開を検査します。
-- [Audit.lean](Audit.lean) では48問と主要定理・実例19件の推移的な公理依存を確認します。`propext`、`Classical.choice`、`Quot.sound` 以外の公理があればビルドが失敗します。
+- [Audit.lean](Audit.lean) では48問と主要定理・実例25件の推移的な公理依存を確認します。`propext`、`Classical.choice`、`Quot.sound` 以外の公理があればビルドが失敗します。
 
 ## 部分証明を使った探索
 
@@ -146,7 +148,7 @@ example (P Q : Prop) : P ∧ Q → Q ∧ P := by eye [fun h => And.intro ?_ ?_]
 ## 標準の探索
 
 `eye.split`（場合分け・仮定を含む簡約など）に加え、
-[Enhanced.lean](Eye/Enhanced.lean) の次の5機能を既定で有効にしています。
+[Heuristic](Eye/Heuristic) の次の5機能を既定で有効にしています。
 各機能は `set_option eye.library false in` のように個別に無効化できます。
 
 | オプション | 動作 |
@@ -189,7 +191,7 @@ theorem foldl_ext (f g : α → β → α) (a : α) {l : List β} (H : ∀ a : �
     foldl f a l = foldl g a l := by eye
 ```
 
-### 同一の161件での比較
+### 同一の161件での比較（リファクタリング前の記録）
 
 全行で161件の置換に成功しました。比較対象は同じコードで上記5機能だけを切ったものです。
 旧版 v4.19.0 の111件とは収録定理や元の証明が異なります。
@@ -221,7 +223,7 @@ lake build
 python3 pilot.py "$MATHLIB" --matrix --minimize --audit
 ```
 
-ヒントは [short.json](short.json)、[advice.json](advice.json)、[sketches.json](sketches.json)
-で元ファイルの行番号に対応します。`.lake/results/` の各設定の下に検証済みファイル、
-採用ヒント、ログ、`metrics.json` が出力されます。`--audit` は標準設定で置換した
+ヒントは [実験データ](Experiments/Mathlib/data) 内の3ファイル
+で元ファイルの行番号に対応します。`.lake/results/run-*/` の各設定の下に検証済みファイル、
+採用ヒント、ログ、`metrics.json` が出力されます。`--audit` は各設定で置換した
 全定理の `#print axioms` を検査します。161件の依存公理は上記の3公理の範囲内でした。
