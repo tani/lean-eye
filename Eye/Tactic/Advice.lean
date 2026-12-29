@@ -13,21 +13,59 @@ def parseAdvice (cfg : Config) (ts : Array (TSyntax `term)) :
   let mut claims := #[]
   let mut supplied := []
   for stx in ts do
-    -- Delay instance synthesis for a bare theorem until matching has
-    -- determined its type parameters. Preserve ordinary local resolution.
+    -- Delay instance synthesis for bare theorems and proof constructors until
+    -- matching has determined their type parameters. Preserve local resolution.
     let mut term := stx
-    if cfg.methods.specialize && stx.raw.isIdent &&
-        ((← getLCtx).findFromUserName? stx.raw.getId).isNone then
+    let globalName ← if stx.raw.isIdent then
+      pure (← resolveLocalName stx.raw.getId).isNone
+    else pure false
+    if cfg.methods.specialize && globalName then
       if let some n ← observing? (resolveGlobalConstNoOverload stx.raw) then
-        let c ← getConstInfo n
-        if c.isTheorem && (← forallTelescope c.type fun xs _ =>
-            xs.anyM fun x => return (← x.fvarId!.getDecl).binderInfo.isInstImplicit) then
+        if ← isProp (← getConstInfo n).type then
           let id : Ident := ⟨stx.raw⟩
           term ← `(@$id:ident)
-    let e ← elabTerm term none
-    Term.synthesizeSyntheticMVarsNoPostponing
-    let e ← instantiateMVars e
-    if cfg.advice.advice_universes && e.hasMVar && stx.raw.isIdent then
+    -- An applied hint can leave instance parameters stuck until its result
+    -- type is known. First preserve ordinary elaboration (and its generality);
+    -- only retry against propositions already present in the goal context.
+    let saved ← Tactic.saveState
+    let elaborate (expected : Option Expr) := do
+      let e ← elabTerm term expected
+      Term.synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars e
+    let e ← try
+      elaborate none
+    catch ex =>
+      if ex.isInterrupt || ex.isMaxHeartbeat || !cfg.methods.specialize then throw ex
+      -- The original diagnostic can reference metavariables created during
+      -- elaboration. Restore that context before propagating it on failure.
+      let failed ← Tactic.saveState
+      saved.restore
+      let mut expected := #[← getMainTarget]
+      for d in ← getLCtx do
+        unless d.isImplementationDetail do
+          if ← isProp d.type then expected := expected.push d.type
+      let mut result := none
+      for ty in expected do
+        let attempt ← Tactic.saveState
+        try
+          let e ← elaborate (some ty)
+          if !e.hasMVar && !e.hasSorry then
+            result := some e
+            break
+          attempt.restore
+        catch err =>
+          if err.isInterrupt || err.isMaxHeartbeat then throw err
+          attempt.restore
+      match result with
+      | some e => pure e
+      | none =>
+        failed.restore
+        throw ex
+    if term != stx then
+      -- The explicit-argument wrapper is synthetic; auditors need information
+      -- attached to the original hint's source range.
+      runTermElab do Term.addTermInfo' stx e
+    if cfg.advice.advice_universes && e.hasMVar && globalName then
       -- A bare polymorphic proof may have unsolved implicit arguments.
       -- Keep its binders and try the universes already in the goal.
       if let .const n us := e.consumeMData.getAppFn then

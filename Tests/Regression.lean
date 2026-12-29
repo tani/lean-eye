@@ -6,6 +6,62 @@ open Lean Eye
 
 example (P Q R : Prop) (p : P) (f : P → Q) (g : Q → R) : R := by eye [Q]
 universe u
+-- Universe inference in declaration headers finishes after the proof argument.
+example {α β : Sort _} (e : α = β) (x : α) :
+    cast (by eye : α = β) x = cast e x := by eye
+example {α : Sort _} (h : Nonempty α) (p : Nonempty α → Prop) :
+    p (by eye : Nonempty α) ↔ p h := by eye
+example {α : Sort _} (h : Nonempty α) (p : Nonempty α → Prop) :
+    p (by
+      fail_if_success eye (fuel := 0)
+      fail_if_success eye [False]
+      eye : Nonempty α) ↔ p h := by eye
+example {α : Sort _} (a : α) (p : Nonempty α → Prop) :
+    p (by eye : Nonempty α) ↔ p ⟨a⟩ := by eye
+
+example {α} (p : Nonempty α → Prop) :
+    (∀ a, p (by eye : Nonempty α)) ↔ ∀ a : α, p ⟨a⟩ := by eye
+
+private structure PulledTrans {α : Type} (r : α → α → Prop) : Prop where
+  trans : ∀ x y z, r x y → r y z → r x z
+
+example {α β : Type} (r : β → β → Prop) (f : α → β)
+    (h : ∀ x y z, r x y → r y z → r x z) :
+    PulledTrans (fun a b => r (f a) (f b)) := by eye [h]
+
+private class ReflexiveLaw {α : Type} (r : α → α → Prop) : Prop where
+  refl : ∀ x, r x x
+
+private class RelationLaws {α : Type} (r : α → α → Prop) : Prop extends ReflexiveLaw r where
+  trans : ∀ x y z, r x y → r y z → r x z
+
+example {α : Type} (r : α → α → Prop) (h : Equivalence r) :
+    RelationLaws r := by eye [h.refl, @Equivalence.trans α r h]
+
+example (α : Type) : RelationLaws (α := α) (fun a b => a = b) := by eye
+
+private structure Cancellation {α : Type} (f : α → α) : Prop where
+  cancel : ∀ a b, f a = f b → a = b
+
+set_option eye.order.basic "parts" in
+example {α : Type} [Subsingleton α] (f : α → α) : Cancellation f := by eye
+
+set_option eye.order.basic "elim" in
+example {α : Type} {p : α → Prop} : (∃ a, p a) ↔ ∃ x : PLift α, p x.down := by eye
+
+set_option eye.order.basic "elim" in
+example {α β : Sort _} (x : α) (f : α → β) : Nonempty β := by eye
+
+example (α : Sort u) (P : Prop) : (∃ _ : α, P) ↔ Nonempty α ∧ P := by eye
+example (α β : Type) : Nonempty (α ⊕ β) ↔ Nonempty α ∨ Nonempty β := by eye
+example {α : Type} {β : α → Type} :
+    Nonempty (Sigma β) ↔ ∃ a, Nonempty (β a) := by eye
+
+example (P : Prop) (h : P) : P := by eye [LawfulFunctor.mk]
+example (P : Prop) (h : P) : P := by
+  fail_if_success eye [Nat.succ]
+  eye
+
 section Enumeration
 
 -- The closed term 'Prop : Type' is reached through the complete lane at
@@ -75,6 +131,24 @@ example (p : Nat → Prop) (h : ∀ i, p i) : p 3 := by
 end Reflection
 
 section Advice
+private class AdviceLaw (α : Type) where
+  law : ∀ x : α, x = x
+
+private theorem adviceLaw {α : Type} [AdviceLaw α] (x : α) : x = x :=
+  AdviceLaw.law x
+
+-- The expected proposition determines the class parameter of an applied hint.
+example {α : Type} [AdviceLaw α] (x : α) : x = x := by
+  eye [id (adviceLaw _)]
+
+-- The same recovery can use a local proposition when the goal is unrelated.
+example {α : Type} [AdviceLaw α] (x : α) (_h : x = x) (P : Prop) (p : P) : P := by
+  eye [id (adviceLaw _)]
+
+example {α : Type} (x : α) : x = x := by
+  fail_if_success eye [id (adviceLaw _)]
+  eye
+
 example (xs ys zs : List Nat) : xs ++ ys ++ zs = xs ++ (ys ++ zs) := by
   eye [List.append_assoc]
 example (P Q : Prop) (h : P → Q) (p : P) : Q := by
@@ -165,6 +239,42 @@ example {α : Type u} {β : Type v} (xs : List α) (f : α → β) :
 
 example {α : Type u} [BEq α] [LawfulBEq α] (a : α) :
     (a == a) = true := by eye [beq_iff_eq]
+
+-- Require two uses of the same rule, with independent and swapped universe
+-- levels. Neither the premise nor the conclusion can be found by rewriting.
+section
+private class Link (α : Type u) (β : Type v) where
+  src : α → β → Prop
+  dst : α → β → Prop
+  step : ∀ a b, src a b → dst a b
+  law : ∀ a b, src a b ↔ dst a b
+
+set_option eye.order.basic ""
+set_option eye.order.cheap ""
+set_option eye.order.enhanced "specialize"
+set_option eye.discovery false
+set_option eye.simp false
+set_option eye.solveByElim.depth 5
+
+example {α : Type u} {β : Type v} [Link α β] [Link β α] (a : α) (b : β)
+    (h : Link.src a b) (k : Link.src b a) : Link.dst a b ∧ Link.dst b a := by
+  fail_if_success eye [False, Link.step]
+  eye [Link.step]
+
+example {α : Type u} {β : Type v} [Link α β] (a : α) (b : β)
+    (h : Link.src a b) (p : Prop) (f : Link.dst a b → p) : p := by
+  eye [Link.step]
+
+example {α : Type u} {β : Type v} [Link α β] (a : α) (b : β) :
+    Link.dst a b ↔ Link.src a b := by eye [Link.law]
+
+-- A local name must not silently turn into a global projection.
+open Link in
+example {α : Type u} {β : Type v} [Link α β] (a : α) (b : β)
+    (P : Prop) (step : P) (h : Link.src a b) : P ∧ Link.dst a b := by
+  fail_if_success eye [step]
+  eye [step, Link.step]
+end
 
 -- Check the actual specializer independently of simp and library search.
 run_meta do

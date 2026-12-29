@@ -82,11 +82,39 @@ private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat
     deepen cfg s jobs next
   | none => throwError "invalid eye block result"
 
+/-- Inside a declaration header, `Sort _` may still have a pending level.
+Check a local proof or witness at fresh, rigid levels without committing
+them to the enclosing declaration. Return the original expression. -/
+private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option Expr) := do
+  if target.hasExprMVar then return none
+  let witness := cfg.methods.constructor && target.isAppOfArity ``Nonempty 1
+  let some proof ← (← getLCtx).findDeclM? fun d => do
+      if d.isImplementationDetail then return none
+      let ty ← instantiateMVars d.type
+      if cfg.methods.assumption && ty == target then return some d.toExpr
+      if witness then
+        let carrier := target.appArg!
+        let matchesCarrier ← if ty.isMVar then isDefEq ty carrier else pure (ty == carrier)
+        if matchesCarrier then
+          return some (mkApp2 (mkConst ``Nonempty.intro target.getAppFn.constLevels!) carrier d.toExpr)
+      return none
+    | return none
+  let saved ← Tactic.saveState
+  try
+    let rigid ← Term.levelMVarToParam target
+    let scope ← captureScope #[rigid]
+    return if accepts scope rigid (← instantiateMVars proof) then some proof else none
+  finally
+    saved.restore
+
 private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
     (claims : Array Expr) (supplied : List Fact) (candidate : Option Expr := none) :
     TacticM Unit := withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   if target.hasMVar then
+    if usePortfolio && budget != some 0 && claims.isEmpty && candidate.isNone then
+      if let some proof ← pendingLevelLocal? cfg target then
+        return ← closeMainGoal `eye proof
     throwError "eye needs a fully instantiated target"
   let hints ← if usePortfolio && (candidate.isNone || !claims.isEmpty) then
                 prepareHints cfg target claims supplied
