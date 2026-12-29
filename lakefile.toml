@@ -14,3 +14,12 @@ name = "Bench"
 
 [[lean_lib]]
 name = "Audit"
+
+[[lean_lib]]
+name = "Experiments"
+globs = ["Experiments.Mathlib.+"]
+
+[[lean_exe]]
+name = "eye_corpus"
+root = "Experiments.Mathlib.Corpus"
+supportInterpreter = true
