@@ -31,31 +31,17 @@ private def changing (cfg : Config) (body : Expr) (major : FVarId) : MetaM (Arra
             out.modify (·.push id)
   return (← out.get).take cfg.limits.generalize_variables
 
-/-- Inspect the enclosing declaration, not the current subgoal: a proof of
-a field in a data definition can still change the definition's signature.
-In theorem bodies Lean has already restricted the section context to the
-header and `include`d variables, which may be essential for elimination. -/
-private def proofBody (ctx : LocalContext) : TacticM Bool := do
-  let some name ← Term.getDeclName? | return false
-  for d in ctx do
-    if d.isAuxDecl && ctx.auxDeclToFullName.get? d.fvarId == some name then
-      return ← isProp d.type
-  return false
-
-/-- Introduced data can expose evidence even when absent from the target. -/
+/-- Introduced data can expose evidence even when absent from the target.
+The front end has already selected the section context for this search. -/
 private def candidates (g : MVarId) : TacticM (Array (FVarId × InductiveVal)) := g.withContext do
   let body ← instantiateMVars (← g.getType)
   let ctx ← getLCtx
-  let sectionVars := (← readThe Term.Context).sectionFVars
-  let protect := !sectionVars.isEmpty && !(← proofBody ctx)
   let mut ids := #[]
   for d in ctx do
     if d.isImplementationDetail || d.binderInfo.isInstImplicit || d.type.isSort then continue
     let .const n _ := (← whnf d.type).getAppFn | continue
     let some (.inductInfo info) := (← getEnv).find? n true | continue
-    let direct := body.containsFVar d.fvarId
-    if protect && !direct && sectionVars.any (fun _ x => x == d.toExpr) then continue
-    if direct || !info.isRec || (← isProp d.type) ||
+    if !info.isRec || body.containsFVar d.fvarId || (← isProp d.type) ||
         ctx.any (fun other => other.fvarId != d.fvarId && other.type.containsFVar d.fvarId) then
       ids := ids.push (d.fvarId, info)
   return ids

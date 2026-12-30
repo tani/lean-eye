@@ -179,6 +179,23 @@ end
 example : ∀ P : Prop, P → PLift (P ∧ P) := @paired
 
 section
+variable {γ : Type u} {unused : Prod γ γ}
+
+private class TwoTruths : Prop where
+  first : True
+  second : True
+
+private instance twoTruths : TwoTruths := by eye
+
+set_option linter.defProp false in
+private def pairedProof (P : Prop) (p : P) : P ∧ P := by eye
+end
+
+example : TwoTruths := @twoTruths
+example : TwoTruths := inferInstance
+example : ∀ P : Prop, P → P ∧ P := @pairedProof
+
+section
 variable (P : Nat → Prop) (h : ∃ x, P x)
 include h
 private theorem included_exists : ∃ y, P y ∧ True := by eye
@@ -187,6 +204,7 @@ end
 section
 variable (α : Type) (pair : α × α)
 include pair
+set_option Elab.async false in
 private theorem included_pair : Nonempty α := by eye
 end
 
