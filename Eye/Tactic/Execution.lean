@@ -65,10 +65,11 @@ private def prepareHints (cfg : Config) (target : Expr) (claims : Array Expr) (s
       ref.modify (·.push pair)
   return fun t => base t ++ (extra.find? (·.1 == t)).toList.map Prod.snd
 
-/-- One bounded FIFO slice between enumeration blocks. The stream of codes
-and its offset do not depend on the result of any heuristic. -/
+/-- One bounded FIFO slice per unresolved job between enumeration blocks.
+When a job has two scopes, alternate them, starting with the smaller one.
+The stream of codes and its offset are independent of the heuristics. -/
 private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat)
-    (frontiers : List (Option Resolution.Machine)) :
+    (frontiers : List (List Resolution.Machine)) :
     TacticM (List Expr) := do
   checkSystem "eye"
   let w := cfg.deepening
@@ -85,15 +86,15 @@ private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat
     if frontiers.isEmpty then return ← deepen cfg s jobs next []
     let mut updated := []
     let mut pending := []
-    for j in jobs, f in frontiers do
-      if let some machine := f then
+    for j in jobs, machines in frontiers do
+      if let machine :: rest := machines then
         let (m, proof) ← Resolution.advance machine (min cfg.limits.resolutionNodes 16)
         updated := { j with hints := proof.toList ++ j.hints } :: updated
-        pending := (if proof.isSome || m.done then none else some m) :: pending
+        pending := (if proof.isSome then [] else if m.done then rest else rest ++ [m]) :: pending
       else
         updated := j :: updated
-        pending := none :: pending
-    deepen cfg s updated.reverse next (if pending.all Option.isNone then [] else pending.reverse)
+        pending := [] :: pending
+    deepen cfg s updated.reverse next (if pending.all List.isEmpty then [] else pending.reverse)
   | none => throwError "invalid eye block result"
 
 /-- Inside a declaration header, `Sort _` may still have a pending level.
@@ -142,12 +143,11 @@ private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option 
   saved.restore true
   return none
 
-/-- The same initial scope must reach both the finite portfolio and the
-resumable solver. Enumeration retains its independent, original scope. -/
+/-- Both solvers use the same ordered scopes. Each machine owns its
+substitutions and cache. Enumeration retains its original scope. -/
 private structure Proposals where
   hints : Expr → List Expr
-  locals : LocalContext
-  instances : LocalInstances
+  scopes : List (LocalContext × LocalInstances)
 
 /-- A theorem may already have been restricted by Lean to its header and
 `include`d variables. In a definition (including Prop-valued instances)
@@ -158,7 +158,7 @@ private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (f
     (candidate : Option Expr) : TacticM Proposals := do
   let search := prepareHints cfg target claims facts
   let ctx ← getLCtx
-  let unrestricted : TacticM Proposals := do return ⟨← search, ctx, ← getLocalInstances⟩
+  let unrestricted : TacticM Proposals := do return ⟨← search, [(ctx, ← getLocalInstances)]⟩
   let sectionVars := (← readThe Term.Context).sectionFVars
   if sectionVars.isEmpty then return ← unrestricted
   let name ← Term.getDeclName?
@@ -190,7 +190,7 @@ private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (f
   if vars.all (fun x => used.fvarSet.contains x.fvarId!) then return ← unrestricted
   let (locals, insts, _) ← removeUnused vars used
   let hints ← withLCtx locals insts search
-  let proposals : Proposals := ⟨hints, locals, insts⟩
+  let proposals : Proposals := ⟨hints, [(locals, insts)]⟩
   if !proofHeader || ((candidate.isSome || !(hints target).isEmpty) &&
       claims.all (fun t => !(hints t).isEmpty)) then return proposals
   -- In a synchronous theorem every section variable may have been
@@ -205,7 +205,10 @@ private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (f
   if allowed.fvarIds.size == used.fvarIds.size then return proposals
   let (locals, insts, _) ← removeUnused vars allowed
   let extra ← withLCtx locals insts search
-  return { proposals with hints := fun t => if (hints t).isEmpty then extra t else hints t }
+  return {
+    hints := fun t => if (hints t).isEmpty then extra t else hints t
+    scopes := proposals.scopes ++ [(locals, insts)]
+  }
 
 private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
     (claims : Array Expr) (supplied : List Fact) (candidate : Option Expr := none) :
@@ -228,9 +231,10 @@ private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
       let frontiers ← match proposals with
         | some p =>
           if cfg.methods.skeleton && cfg.limits.resolutionNodes > 0 then
-            withLCtx p.locals p.instances <| jobs.mapM fun j => do
-              if !j.hints.isEmpty then return none
-              return some (← Resolution.start cfg j.target supplied)
+            jobs.mapM fun j => do
+              if !j.hints.isEmpty then return []
+              p.scopes.mapM fun (locals, insts) =>
+                withLCtx locals insts (Resolution.start cfg j.target supplied)
           else pure []
         | none => pure []
       deepen cfg s jobs 0 frontiers

@@ -247,6 +247,28 @@ end
 example : DeepTwoTruths := @deepTwoTruths
 example : DeepTwoTruths := inferInstance
 example : ∀ P : Prop, P → PLift (P ∧ P) := @pairD
+
+section
+set_option Elab.async false
+variable (P Q R : Prop) (p : P)
+include p
+set_option maxHeartbeats 5000 in
+private theorem usesIncluded (f : P → Q) (g : Q → R) : R := by
+  fail_if_success eye_enum (fuel := 8)
+  eye!
+end
+
+section
+variable {unused : Prod Nat Nat}
+
+private class DeepNatTwoTruths : Prop where
+  first : True
+  second : True
+
+private instance deepNatTwoTruths : DeepNatTwoTruths := by eye!
+end
+
+example : DeepNatTwoTruths := @deepNatTwoTruths
 end
 
 end ResolutionTests
