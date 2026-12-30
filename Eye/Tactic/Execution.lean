@@ -142,20 +142,28 @@ private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option 
   saved.restore true
   return none
 
+/-- The same initial scope must reach both the finite portfolio and the
+resumable solver. Enumeration retains its independent, original scope. -/
+private structure Proposals where
+  hints : Expr → List Expr
+  locals : LocalContext
+  instances : LocalInstances
+
 /-- A theorem may already have been restricted by Lean to its header and
 `include`d variables. In a definition (including Prop-valued instances)
 referencing *any* extra section variable changes the signature. Start from
 the transitive dependencies of the goal, parameters, and explicit inputs.
 Restrict heuristic proposals, never the independent enumeration stream. -/
 private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (facts : List Fact)
-    (candidate : Option Expr) : TacticM (Expr → List Expr) := do
+    (candidate : Option Expr) : TacticM Proposals := do
   let search := prepareHints cfg target claims facts
-  let sectionVars := (← readThe Term.Context).sectionFVars
-  if sectionVars.isEmpty then return ← search
   let ctx ← getLCtx
+  let unrestricted : TacticM Proposals := do return ⟨← search, ctx, ← getLocalInstances⟩
+  let sectionVars := (← readThe Term.Context).sectionFVars
+  if sectionVars.isEmpty then return ← unrestricted
   let name ← Term.getDeclName?
   if sectionVars.any (fun _ v => !ctx.contains v.fvarId!) ||
-      (name.isSome && (← getEnv).asyncPrefix? == name) then return ← search
+      (name.isSome && (← getEnv).asyncPrefix? == name) then return ← unrestricted
   let mut sections : FVarIdSet := {}
   for (_, x) in sectionVars do sections := sections.insert x.fvarId!
   let mut inputs := collectFVars {} target
@@ -179,11 +187,12 @@ private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (f
     if d.binderInfo.isInstImplicit &&
         (collectFVars {} (← instantiateMVars d.type)).fvarIds.all used.fvarSet.contains then
       used := used.add d.fvarId
-  if vars.all (fun x => used.fvarSet.contains x.fvarId!) then return ← search
+  if vars.all (fun x => used.fvarSet.contains x.fvarId!) then return ← unrestricted
   let (locals, insts, _) ← removeUnused vars used
   let hints ← withLCtx locals insts search
+  let proposals : Proposals := ⟨hints, locals, insts⟩
   if !proofHeader || ((candidate.isSome || !(hints target).isEmpty) &&
-      claims.all (fun t => !(hints t).isEmpty)) then return hints
+      claims.all (fun t => !(hints t).isEmpty)) then return proposals
   -- In a synchronous theorem every section variable may have been
   -- explicitly included. Only widen for missing proofs, and never add
   -- new type parameters. Preserve successes from the smaller scope.
@@ -193,10 +202,10 @@ private def sectionHints (cfg : Config) (target : Expr) (claims : Array Expr) (f
     let ty ← instantiateMVars d.type
     if !ty.isSort && (collectFVars {} ty).fvarIds.all allowed.fvarSet.contains then
       allowed := allowed.add d.fvarId
-  if allowed.fvarIds.size == used.fvarIds.size then return hints
+  if allowed.fvarIds.size == used.fvarIds.size then return proposals
   let (locals, insts, _) ← removeUnused vars allowed
   let extra ← withLCtx locals insts search
-  return fun t => if (hints t).isEmpty then extra t else hints t
+  return { proposals with hints := fun t => if (hints t).isEmpty then extra t else hints t }
 
 private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
     (claims : Array Expr) (supplied : List Fact) (candidate : Option Expr := none) :
@@ -207,19 +216,23 @@ private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
       if let some proof ← pendingLevelLocal? cfg target then
         return ← closeMainGoal `eye proof
     throwError "eye needs a fully instantiated target"
-  let hints ← if usePortfolio && (candidate.isNone || !claims.isEmpty) then
-                sectionHints cfg target claims supplied candidate
-              else pure (fun _ : Expr => ([] : List Expr))
+  let proposals ← if usePortfolio && (candidate.isNone || !claims.isEmpty) then
+      some <$> sectionHints cfg target claims supplied candidate
+    else pure none
   let jobs := plan target claims.toList fun t =>
-    if t == target && candidate.isSome then candidate.toList else hints t
+    if t == target && candidate.isSome then candidate.toList
+    else (proposals.map (·.hints t)).getD []
   let s ← captureScope (#[target] ++ claims)
   let answers ← match budget with
     | none => do
-      let frontiers ← if usePortfolio && cfg.methods.skeleton && cfg.limits.resolutionNodes > 0 then
-        jobs.mapM fun j => do
-          if !j.hints.isEmpty then return none
-          return some (← Resolution.start cfg j.target supplied)
-      else pure []
+      let frontiers ← match proposals with
+        | some p =>
+          if cfg.methods.skeleton && cfg.limits.resolutionNodes > 0 then
+            withLCtx p.locals p.instances <| jobs.mapM fun j => do
+              if !j.hints.isEmpty then return none
+              return some (← Resolution.start cfg j.target supplied)
+          else pure []
+        | none => pure []
       deepen cfg s jobs 0 frontiers
     | some fuel => do
       cfg.reportWindow s jobs fuel

@@ -231,6 +231,22 @@ set_option eye.deepening.blockSize 1
 example (P Q R : Prop) (p : P) (f : P → Q) (g : Q → R) : R := by
   fail_if_success eye_enum (fuel := 8)
   eye!
+
+section
+variable {γ : Type u} {unused : γ × γ}
+
+private class DeepTwoTruths : Prop where
+  first : True
+  second : True
+
+private instance deepTwoTruths : DeepTwoTruths := by eye!
+
+private def pairD (P : Prop) (p : P) : PLift (P ∧ P) := ⟨by eye!⟩
+end
+
+example : DeepTwoTruths := @deepTwoTruths
+example : DeepTwoTruths := inferInstance
+example : ∀ P : Prop, P → PLift (P ∧ P) := @pairD
 end
 
 end ResolutionTests
