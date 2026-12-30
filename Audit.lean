@@ -31,6 +31,11 @@ private def suite : List Name := [
   ``EyeBench.INSERT_COMM, ``EyeBench.DISJOINT_SYM]
 
 private def checks : List Name := [
+  ``Eye.Resolution.Queue.pop?_spec, ``Eye.Resolution.Queue.toList_pushMany,
+  ``Eye.Resolution.fairRun_resume, ``Eye.Resolution.fairRun_visit,
+  ``Eye.Resolution.fairRun_complete, ``Eye.Resolution.fairRun_complete_root,
+  ``Eye.Resolution.fairRun_complete_burst,
+  ``Eye.Configured.uniform_threshold, ``Eye.Configured.interleaved_iff,
   ``Eye.eye_iff_config, ``Eye.bare_iff, ``Eye.Configured.iff_of_coverage,
   ``Eye.EnumerationConfig.coverage, ``Eye.EnumerationConfig.default_decode,
   ``Eye.witness_bound_config, ``Eye.decodeExpr_encodeExpr, ``Eye.stream_coverage,
