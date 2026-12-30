@@ -22,6 +22,26 @@ example {α : Sort _} (a : α) (p : Nonempty α → Prop) :
 example {α} (p : Nonempty α → Prop) :
     (∀ a, p (by eye : Nonempty α)) ↔ ∀ a : α, p ⟨a⟩ := by eye
 
+private def fixedHeader (_h : Nonempty PUnit.{1}) (p : Nonempty PUnit.{_} → Prop) :=
+  p (by
+    fail_if_success eye
+    exact ⟨PUnit.unit⟩)
+
+private def generalHeader {α : Sort _} (h : Nonempty α) (p : Nonempty α → Prop) :=
+  p (by eye)
+
+private def competingHeaders {α : Sort _} (h : Nonempty α)
+    (_fixed : Nonempty PUnit.{1}) (p : Nonempty α → Prop) :=
+  p (by eye)
+
+run_meta do
+  unless (← getConstInfo ``fixedHeader).levelParams.length == 1 do
+    throwError "fixed-level hypothesis constrained the header universe"
+  unless (← getConstInfo ``generalHeader).levelParams.length == 1 do
+    throwError "general header proof lost its universe parameter"
+  unless (← getConstInfo ``competingHeaders).levelParams.length == 1 do
+    throwError "competing hypothesis constrained the header universe"
+
 private structure PulledTrans {α : Type} (r : α → α → Prop) : Prop where
   trans : ∀ x y z, r x y → r y z → r x z
 

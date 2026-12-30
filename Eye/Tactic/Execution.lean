@@ -105,8 +105,9 @@ private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option 
   if cfg.methods.constructor then
     if let some n := target.getAppFn.constName? then
       if let some (.inductInfo info) := (← getEnv).find? n then constructors := info.ctors
-  -- Use the same resolution primitive before rigidifying levels. Do not
-  -- commit failed matches or the fresh parameters to the surrounding term.
+  -- Matching must not constrain a pending universe in the enclosing header.
+  -- In particular, a fixed-level local hypothesis is not a polymorphic proof.
+  let levels := (collectLevelMVars {} target).result
   let saved ← Tactic.saveState
   for ctor in (if cfg.methods.assumption then [none] else []) ++ constructors.map some do
     saved.restore true
@@ -115,8 +116,20 @@ private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option 
       let premises ← match ctor with
         | none => pure [g]
         | some n => g.apply (← mkConstWithFreshMVarLevels n) { newGoals := .all }
+      if ← levels.anyM isLevelMVarAssigned then continue
       for premise in premises do
-        unless ← premise.isAssigned do premise.assumption
+        unless ← premise.isAssigned do
+          premise.withContext do
+            let type ← premise.getType
+            let found ← (← getLCtx).findDeclRevM? fun localDecl => do
+              if localDecl.isImplementationDetail then return none
+              let saved ← Tactic.saveState
+              if (← isDefEq type localDecl.type) && !(← levels.anyM isLevelMVarAssigned) then
+                return some localDecl.fvarId
+              saved.restore true
+              return none
+            let some fvarId := found | throwError "no universe-independent local proof"
+            premise.assign (mkFVar fvarId)
       let proof ← instantiateMVars (mkMVar g)
       let matched ← Tactic.saveState
       let rigid ← Term.levelMVarToParam target
