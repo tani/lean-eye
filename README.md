@@ -58,11 +58,28 @@ theorem reverseTwice {α : Type u} (xs : List α) : rev (rev xs) = xs := by
 - `eye [h, P]` で `h : Q` なら、既証明の `Q` を利用して `P` と目標を証明できます。
 - 宣言の型にある `Sort _` の宇宙レベルが未確定でも、`by eye` は目標と同じ型の局所仮定を使えます。`Nonempty α` なら局所変数 `a : α` も証人にできます。
 - 命題の構造体を証明するとき、親クラスのフィールドにも局所仮定やヒントを適用します。型クラス引数のある命題のコンストラクタは、`eye [LawfulFunctor.mk]` のように名前だけを渡せます。
-- `Nonempty`、存在量化、`ULift`、`PLift` を含む含意や同値では、導入した仮定から証人を取り出し、各場合で証明を組み立てます。例えば `Nonempty (α ⊕ β) ↔ Nonempty α ∨ Nonempty β` は `by eye` で証明できます。分解の深さは `eye.solveByElim.depth` で制限します。
+- 帰納型は環境から構築子を取得し、複数あれば別々の枝で試します。局所仮定は `cases` で分解できます。例えば `Nonempty (α ⊕ β) ↔ Nonempty α ∨ Nonempty β` は `by eye` で証明できます。
 - ヒントの型クラス引数を推論できない場合、`eye.specialize` が有効なら目標や局所仮定の命題を期待型として再試行します。
 - 命題を証明できた時点で後続の探索に使います。証明項に一時的な局所仮定が含まれる場合は、実際の証明項を代入し、元の文脈で再検査します。
 - 補題の発見を有効にすると、この例は `by eye` だけで通ります。`set_option trace.Eye true in` を定理の前に置くと、証明できた補題が表示されます。
-- 多相の補題は `eye [補題名, …]` と名前だけで渡せます。`eye.specialize` では、同じ補題を複数回使う場合も、部分目標ごとに宇宙レベルと暗黙引数を推論します。局所仮定や他の補題を組み合わせ、等式や同値は逆向きにも適用します。適用の深さは `eye.solveByElim.depth` で制限します。推定できない場合は明示的な引数を渡せます。
+- 多相の補題は `eye [補題名, …]` と名前だけで渡せます。`eye.specialize` では、同じ補題を複数回使う場合も、適用ごとに宇宙レベルと暗黙引数を推論します。等式や同値は逆向きにも使えます。推定できない場合は明示的な引数を渡せます。
+
+## 単一化による探索
+
+```lean
+set_option eye.resolution.only true in
+example (α : Type) (P Q : α → Prop) (a b : α)
+    (pa : P a) (pb : P b) (qb : Q b) : ∃ x, P x ∧ Q x := by
+  eye
+```
+
+証人 `?x : α` は先に選ばず、`P ?x` と `Q ?x` を同じメタ変数文脈で解きます。
+`pa` で `?x := a` と置いて `Q a` が失敗すれば、選択前の状態に戻って `pb` を試します。
+局所変数だけでなく、例えば `h : ∀ x, P x → Q (f x)` と `pa : P a` から `∃ y, Q y` の証人 `f a` も合成できます。
+
+`eye.resolution.only` は有限版 `eye` の診断用で、補助タクティック・補題発見・ライブラリ検索・列挙を外します。
+`eye.resolution.nodes` は1回の探索の作業数（既定256）、`eye.stats.json` は延期・バックトラックなどの計測を制御します。
+[単独テスト](Tests/Resolution.lean) と [探索の構造](docs/architecture.md) を参照してください。
 
 ## 入口と計算資源
 
@@ -70,7 +87,7 @@ theorem reverseTwice {α : Type u} (xs : List α) : rev (rev xs) = xs := by
 |---|---|
 | `eye` | 高速な探索と式の列挙。既定は各義務につき64ラウンド |
 | `eye (fuel := 4096) [P, Q]` | 有限の探索窓を指定。0なら証明候補を採用しない |
-| `eye! [P, Q]` | 同じ候補を使い、1、2、4、8、… と窓を拡大 |
+| `eye! [P, Q]` | 1、2、4、8、… と窓を拡大し、ブロック間で単一化探索を再開 |
 | `eye_enum`、`eye_enum!` | 高速な探索を省き、局所項と式の列挙のみで探索 |
 | `eye_prop` | 古典命題論理の判定器を反映して証明 |
 
@@ -121,6 +138,8 @@ theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
 | [Schedule.lean](Eye/Core/Schedule.lean) | 失敗した窓では両方の候補列を調べたこと、成功の安定性、複数義務の処理 |
 | [Search.lean](Eye/Core/Search.lean) | 具体的な列挙の被覆性、有限予算版の成功と導出可能性の同値、必要予算の上界 |
 | [Deepening.lean](Eye/Core/Deepening.lean)、[Driver.lean](Eye/Core/Driver.lean) | 最小不動点としての無制限探索、再開時の保存性、実行ブロック列の健全性・完全性 |
+| [Fair.lean](Eye/Resolution/Fair.lean) | 有限分岐の遷移系で有限の成功経路があれば、局所探索を挟む FIFO も有限回で成功する |
+| [Interleave.lean](Eye/Resolution/Interleave.lean) | ブロックごとに優先候補が変わっても、証明義務が固定なら完全列挙の同値を保つ |
 | [Propositional.lean](Eye/Logic/Propositional.lean) | 古典命題論理の判定器について、全付値で真であることと判定成功の同値 |
 
 例えば証明項 `e` が存在すれば、単一の目標について `2 * encodeExpr e + 2` ラウンドでの成功が保証されます。
@@ -132,7 +151,8 @@ theorem eye_iff (s : Scope) (target : Expr) (claims : List Expr)
 - [Bench.lean](Bench.lean) では、HOL Light に由来する論理・自然数・リスト・集合各12問、計48問を Lean に移し、すべて `by eye` で証明しました。
 - これは開発用の問題です。Lean の標準定理や既定の簡約規則が使えます。一部の命題には既存のライブラリ定理が直接適用できます。HOL.jl の依存関係を再現した比較実験や、未知問題への汎化評価には使えません。
 - [Tests.lean](Tests.lean) は自作関数の二重反転、リスト以外の帰納型、発見の有無、逆順の補題、偽・循環補題の拒否、無効な証明候補、列挙の境界、再開を検査します。
-- [Audit.lean](Audit.lean) では48問と主要定理・実例25件の推移的な公理依存を確認します。`propext`、`Classical.choice`、`Quot.sound` 以外の公理があればビルドが失敗します。
+- [Audit.lean](Audit.lean) では48問と主要定理・実例34件の推移的な公理依存を確認します。`propext`、`Classical.choice`、`Quot.sound` 以外の公理があればビルドが失敗します。
+- [構成ごとの比較](Experiments/Resolution.py) はビルド済みの旧版を `--baseline-lib` で指定し、同一の Lean で定理ごとに独立したプロセスを起動します。比較条件と結果は [NOTE.md](NOTE.md) に記載しています。
 
 ## 部分証明を使った探索
 
@@ -160,8 +180,8 @@ example (P Q : Prop) : P ∧ Q → Q ∧ P := by eye [fun h => And.intro ?_ ?_]
 | `eye.specialize` | 多相補題を目標の部分式に合わせて特殊化する |
 | `eye.library` | `LazyDiscrTree` で関連する定理を検索する |
 | `eye.generalize` | 再帰呼び出しで変化する引数を調べ、一般化して帰納法を試す |
-| `eye.skeleton` | 仮定の導入、場合分け、存在証人やコンストラクタの選択で部分証明を組み立てる |
-| `eye.memo` | 追加探索内で部分目標の結果や特殊化の結果を再利用する |
+| `eye.skeleton` | 基本・追加探索で局所仮定と構築子を使う単一化探索を有効にする |
+| `eye.memo` | メタ変数を含まない成功証明と固定クエリの特殊化を再利用する |
 
 追加探索は優先候補を作ります。失敗しても式の列挙は継続します。
 候補はカーネルで検査し、列挙の順序や被覆性は変えません。

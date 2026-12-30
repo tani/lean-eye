@@ -47,8 +47,7 @@
 | `eye.constructor` | `true` |
 | `eye.funext` | `true` |
 | `eye.congr` | `true` |
-| `eye.natArithmetic` | `true` |
-| `eye.choice` | `true` |
+| `eye.resolution.only` | `false` |
 | `eye.discovery` | `true` |
 | `eye.library` | `true` |
 | `eye.specialize` | `true` |
@@ -69,7 +68,7 @@
 | `eye.grind.gen` | `4` |
 | `eye.grind.finishGen` | `3` |
 | `eye.solveByElim.depth` | `4` |
-| `eye.choice.depth` | `8` |
+| `eye.resolution.nodes` | `256` |
 | `eye.congr.depth` | `1` |
 | `eye.generalize.variables` | `3` |
 | `eye.generalize.single` | `true` |
@@ -122,10 +121,8 @@
 
 | Option | Default |
 |---|---|
-| `eye.skeleton.steps` | `"4:64,6:128"` |
 | `eye.skeleton.cases` | `true` |
 | `eye.skeleton.intro` | `true` |
-| `eye.skeleton.witness` | `true` |
 | `eye.skeleton.funext` | `true` |
 | `eye.skeleton.congr` | `true` |
 | `eye.skeleton.constructor` | `true` |
@@ -135,7 +132,6 @@
 | Option | Default |
 |---|---|
 | `eye.memo.success` | `true` |
-| `eye.memo.failure` | `true` |
 | `eye.memo.specialize` | `true` |
 
 ## advice
@@ -160,11 +156,11 @@
 
 | Option | Default |
 |---|---|
-| `eye.order.basic` | `"assumption,rfl,reflection,simp,ext,acRfl,elim,induction,omega,choice,nat,grind,finish,cases,splitInduction,parts"` |
+| `eye.order.basic` | `"assumption,rfl,reflection,simp,ext,acRfl,elim,induction,omega,grind,finish,cases,splitInduction,parts"` |
 | `eye.order.cheap` | `"assumption,rfl,reflection,simp,induction"` |
-| `eye.order.enhanced` | `"specialize,generalize,skeleton,grindSuggestions,suggestions,library"` |
+| `eye.order.enhanced` | `"specialize,skeleton,grindSuggestions,suggestions,library"` |
 | `eye.order.finish` | `"rfl,assumption,omega,grind"` |
-| `eye.order.skeleton` | `"cases,intro,witness,funext,congr,constructor"` |
+| `eye.order.skeleton` | `"intro,cases,constructor,funext,congr"` |
 
 ## 設定の読み方
 
@@ -173,8 +169,12 @@
 - `eye!` と `eye_enum!` では exprWeight、initial、blockSize は正、factor は2以上が必須。
 - `order.basic` は通常の探索、`order.cheap` は補題発見時などの軽量探索（basic と同じ名前を指定可能）、`order.finish` は部分目標用。`""` でその順序リストを空にする。各手法の Bool 設定が優先される。
 - `eye.grind` などは Eye からその手法への呼び出しを切る。Lean の他の戦術が内部で利用する推論や、局所項列挙による解決は独立している。
-- `eye.skeleton.steps` は深度と累積ノード上限の組を試行順に指定する。`eye.library.rewriteSizes` は試す上位補題数の列。batch と constantsPerTask は正。
+- `eye.resolution.only true` は有限版 `eye` の優先候補を単一化探索と指定したヒントに限り、列挙の重みを両方ゼロにする。`eye!` との併用は不可。`eye_enum` 系には影響しない。
+- `eye.resolution.nodes` は単一化探索を呼ぶごとの作業数上限。基本探索は最大12、`eye!` のブロック間は最大16。`eye.fuel` は別に最終検査の窓を制限する。`eye.solveByElim.depth` が制御するのは補助タクティックだけ。
+- `eye.order.skeleton` は構造規則の有効化と導入・非再帰の場合分け・構築子の順序を指定する。再帰的な場合分けは帰納法の後。`eye.generalize` は帰納法の候補選択を制御する。
+- `eye.library.rewriteSizes` は試す上位補題数の列。batch と constantsPerTask は正。
 - ランキングは一致点 × matchWeight ＋ 共有記号数 × sharedWeight ＋ 先頭クエリの targetBonus ＋ arityOffset から引数数 × arityWeight を引く。下限はゼロ。
 - 予算の Percent は残量の百分率（0〜100）。Limit は Lean 全体の上限が無制限のときに使う局所上限。Limit と reserve は Lean の maxHeartbeats と同じ単位。
 - `eye.stats.json true` は `eye-json` に続けて設定、規則、候補、キャッシュ、窓、結果のイベントを出す。窓の検査回数を再現するため再走査が入る。性能比較では無効にし、`eye.stats true` で軽量な集計を取る。
+- `resolution` イベントはスライスごとの増分。`nodes` は選択・再試行、`unifications` は単一化を伴う候補の試行（Lean 内部の `isDefEq` の総呼び出し数ではない）。`backtracks` は成功した推論の選択点への復帰、`deferred` は依存による後送りと順序変更後の復帰の延べ数、`hits` は証明の再利用、`timeouts` は局所上限で打ち切った試行。
 - [前提候補の使い方と測定例](experiments.md)
