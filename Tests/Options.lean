@@ -166,7 +166,7 @@ example : True := by
   trivial
 end
 section
-set_option eye.skeleton.steps "4:"
+set_option eye.library.rewriteSizes "4:"
 example : True := by
   fail_if_success eye
   trivial

@@ -1,4 +1,5 @@
 module
+public import Eye.Resolution.Interleave
 public import Eye.Tactic.Advice
 public meta import Eye.Tactic.Advice
 public import Eye.Heuristic.Library
@@ -33,7 +34,7 @@ private def prepareHints (cfg : Config) (target : Expr) (claims : Array Expr) (s
   let base ← initialHints cfg target claims supplied
   cfg.event "initial" [("heartbeats", toJson (((← IO.getNumHeartbeats) - beginHB) / 1000))]
   let opts := cfg.methods
-  if !(opts.specialize || opts.library || opts.generalize ||
+  if opts.resolutionOnly || !(opts.specialize || opts.library ||
       opts.skeleton || opts.suggestions || opts.grind_suggestions) then return base
   let mut extra := #[]
   for t in claims.push target do
@@ -64,8 +65,10 @@ private def prepareHints (cfg : Config) (target : Expr) (claims : Array Expr) (s
       ref.modify (·.push pair)
   return fun t => base t ++ (extra.find? (·.1 == t)).toList.map Prod.snd
 
-/-- Exponential deepening never changes the scope or the hints. -/
-private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat) :
+/-- One bounded FIFO slice between enumeration blocks. The stream of codes
+and its offset do not depend on the result of any heuristic. -/
+private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat)
+    (frontiers : List (Option Resolution.Machine)) :
     TacticM (List Expr) := do
   checkSystem "eye"
   let w := cfg.deepening
@@ -79,7 +82,18 @@ private partial def deepen (cfg : Config) (s : Scope) (jobs : List Job) (k : Nat
   | some (.paused next) =>
     if cfg.run.stats_json then
       for i in [k:next] do cfg.reportWindow s jobs (w.window i)
-    deepen cfg s jobs next
+    if frontiers.isEmpty then return ← deepen cfg s jobs next []
+    let mut updated := []
+    let mut pending := []
+    for j in jobs, f in frontiers do
+      if let some machine := f then
+        let (m, proof) ← Resolution.advance machine (min cfg.limits.resolutionNodes 16)
+        updated := { j with hints := proof.toList ++ j.hints } :: updated
+        pending := (if proof.isSome || m.done then none else some m) :: pending
+      else
+        updated := j :: updated
+        pending := none :: pending
+    deepen cfg s updated.reverse next (if pending.all Option.isNone then [] else pending.reverse)
   | none => throwError "invalid eye block result"
 
 /-- Inside a declaration header, `Sort _` may still have a pending level.
@@ -87,25 +101,33 @@ Check a local proof or witness at fresh, rigid levels without committing
 them to the enclosing declaration. Return the original expression. -/
 private def pendingLevelLocal? (cfg : Config) (target : Expr) : TacticM (Option Expr) := do
   if target.hasExprMVar then return none
-  let witness := cfg.methods.constructor && target.isAppOfArity ``Nonempty 1
-  let some proof ← (← getLCtx).findDeclM? fun d => do
-      if d.isImplementationDetail then return none
-      let ty ← instantiateMVars d.type
-      if cfg.methods.assumption && ty == target then return some d.toExpr
-      if witness then
-        let carrier := target.appArg!
-        let matchesCarrier ← if ty.isMVar then isDefEq ty carrier else pure (ty == carrier)
-        if matchesCarrier then
-          return some (mkApp2 (mkConst ``Nonempty.intro target.getAppFn.constLevels!) carrier d.toExpr)
-      return none
-    | return none
+  let mut constructors := []
+  if cfg.methods.constructor then
+    if let some n := target.getAppFn.constName? then
+      if let some (.inductInfo info) := (← getEnv).find? n then constructors := info.ctors
+  -- Use the same resolution primitive before rigidifying levels. Do not
+  -- commit failed matches or the fresh parameters to the surrounding term.
   let saved ← Tactic.saveState
-  try
-    let rigid ← Term.levelMVarToParam target
-    let scope ← captureScope #[rigid]
-    return if accepts scope rigid (← instantiateMVars proof) then some proof else none
-  finally
-    saved.restore
+  for ctor in (if cfg.methods.assumption then [none] else []) ++ constructors.map some do
+    saved.restore true
+    try
+      let g := (← mkFreshExprSyntheticOpaqueMVar target).mvarId!
+      let premises ← match ctor with
+        | none => pure [g]
+        | some n => g.apply (← mkConstWithFreshMVarLevels n) { newGoals := .all }
+      for premise in premises do
+        unless ← premise.isAssigned do premise.assumption
+      let proof ← instantiateMVars (mkMVar g)
+      let matched ← Tactic.saveState
+      let rigid ← Term.levelMVarToParam target
+      let scope ← captureScope #[rigid]
+      if accepts scope rigid (← instantiateMVars proof) then
+        matched.restore true
+        return some proof
+    catch ex =>
+      if ex.isInterrupt || ex.isMaxHeartbeat then throw ex
+  saved.restore true
+  return none
 
 private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
     (claims : Array Expr) (supplied : List Fact) (candidate : Option Expr := none) :
@@ -123,7 +145,13 @@ private def solve (cfg : Config) (budget : Option Nat) (usePortfolio : Bool)
     if t == target && candidate.isSome then candidate.toList else hints t
   let s ← captureScope (#[target] ++ claims)
   let answers ← match budget with
-    | none => deepen cfg s jobs 0
+    | none => do
+      let frontiers ← if usePortfolio && cfg.methods.skeleton && cfg.limits.resolutionNodes > 0 then
+        jobs.mapM fun j => do
+          if !j.hints.isEmpty then return none
+          return some (← Resolution.start cfg j.target supplied)
+      else pure []
+      deepen cfg s jobs 0 frontiers
     | some fuel => do
       cfg.reportWindow s jobs fuel
       let some ps := searchWith cfg.enumeration s jobs fuel | do
@@ -143,6 +171,10 @@ def execute (terms : Array (TSyntax `term)) (explicitFuel : Option Nat)
   let cfg ← Config.read (← getOptions) unbounded
   let budget := if unbounded then none else some (explicitFuel.getD cfg.run.fuel)
   let usePortfolio := portfolio && cfg.run.heuristics
+  let cfg ← if usePortfolio && cfg.methods.resolutionOnly then do
+      if unbounded then throwError "eye.resolution.only requires bounded eye"
+      pure { cfg with enumeration := { localWeight := 0, exprWeight := 0 } }
+    else pure cfg
   if cfg.run.stats_json then
     cfg.event "config" [("options", ← optionsJson (← getOptions)), ("fuel", toJson budget),
       ("portfolio", toJson usePortfolio), ("coverage", toJson (decide (cfg.enumeration.exprWeight > 0)))]

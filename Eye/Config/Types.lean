@@ -31,8 +31,7 @@ structure MethodsSettings where
   constructor : Bool
   funext : Bool
   congr : Bool
-  natArithmetic : Bool
-  choice : Bool
+  resolutionOnly : Bool
   discovery : Bool
   library : Bool
   specialize : Bool
@@ -50,7 +49,7 @@ structure LimitsSettings where
   grind_gen : Nat
   grind_finishGen : Nat
   solveByElim_depth : Nat
-  choice_depth : Nat
+  resolutionNodes : Nat
   congr_depth : Nat
   generalize_variables : Nat
   generalize_single : Bool
@@ -94,17 +93,14 @@ structure LibrarySettings where
   suggestions_specialize : Bool
 
 structure SkeletonSettings where
-  skeleton_steps : List (Nat × Nat)
   skeleton_cases : Bool
   skeleton_intro : Bool
-  skeleton_witness : Bool
   skeleton_funext : Bool
   skeleton_congr : Bool
   skeleton_constructor : Bool
 
 structure CacheSettings where
   memo_success : Bool
-  memo_failure : Bool
   memo_specialize : Bool
 
 structure AdviceSettings where

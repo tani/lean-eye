@@ -8,11 +8,6 @@ open Lean
 private def numbers (s : String) : Option (List Nat) :=
   (s.splitOn ",").mapM String.toNat?
 
-private def steps (s : String) : Option (List (Nat × Nat)) :=
-  (s.splitOn ",").mapM fun row => do
-    let [d,n] := row.splitOn ":" | none
-    return (← d.toNat?, ← n.toNat?)
-
 private def parseOrder (s allowed : String) : Option (List String) := do
   let names := if s.isEmpty then [] else s.splitOn ","
   guard (names.eraseDups == names && names.all (allowed.splitOn ",").contains)
@@ -20,7 +15,6 @@ private def parseOrder (s allowed : String) : Option (List String) := do
 
 def Config.read (o : Options) (unbounded := false) : CoreM Config := do
   let some library_rewriteSizes := numbers (eye.library.rewriteSizes.get o) | throwError "invalid eye.library.rewriteSizes"
-  let some skeleton_steps := steps (eye.skeleton.steps.get o) | throwError "invalid eye.skeleton.steps"
   let some order_basic := parseOrder (eye.order.basic.get o) eye.order.basic.defValue | throwError "invalid eye.order.basic"
   let some order_cheap := parseOrder (eye.order.cheap.get o) eye.order.basic.defValue | throwError "invalid eye.order.cheap"
   let some order_enhanced := parseOrder (eye.order.enhanced.get o) eye.order.enhanced.defValue | throwError "invalid eye.order.enhanced"
@@ -60,8 +54,7 @@ def Config.read (o : Options) (unbounded := false) : CoreM Config := do
       constructor := eye.constructor.get o
       funext := eye.funext.get o
       congr := eye.congr.get o
-      natArithmetic := eye.natArithmetic.get o
-      choice := eye.choice.get o
+      resolutionOnly := eye.resolution.only.get o
       discovery := eye.discovery.get o
       library := eye.library.get o
       specialize := eye.specialize.get o
@@ -79,7 +72,7 @@ def Config.read (o : Options) (unbounded := false) : CoreM Config := do
       grind_gen := eye.grind.gen.get o
       grind_finishGen := eye.grind.finishGen.get o
       solveByElim_depth := eye.solveByElim.depth.get o
-      choice_depth := eye.choice.depth.get o
+      resolutionNodes := eye.resolution.nodes.get o
       congr_depth := eye.congr.depth.get o
       generalize_variables := eye.generalize.variables.get o
       generalize_single := eye.generalize.single.get o
@@ -123,17 +116,14 @@ def Config.read (o : Options) (unbounded := false) : CoreM Config := do
       suggestions_specialize := eye.suggestions.specialize.get o
     }
     skeleton := {
-      skeleton_steps := skeleton_steps
       skeleton_cases := eye.skeleton.cases.get o
       skeleton_intro := eye.skeleton.intro.get o
-      skeleton_witness := eye.skeleton.witness.get o
       skeleton_funext := eye.skeleton.funext.get o
       skeleton_congr := eye.skeleton.congr.get o
       skeleton_constructor := eye.skeleton.constructor.get o
     }
     cache := {
       memo_success := eye.memo.success.get o
-      memo_failure := eye.memo.failure.get o
       memo_specialize := eye.memo.specialize.get o
     }
     advice := {

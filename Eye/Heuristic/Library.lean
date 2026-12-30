@@ -1,8 +1,8 @@
 module
 public import Eye.Heuristic.Portfolio
 public meta import Eye.Heuristic.Portfolio
-public import Eye.Heuristic.Skeleton
-public meta import Eye.Heuristic.Skeleton
+public import Eye.Heuristic.Cache
+public meta import Eye.Heuristic.Cache
 
 public meta import Lean.LibrarySuggestions.Default
 public meta section
@@ -37,9 +37,9 @@ private def rewrite? (c : Config) (t : Expr) (names : Array Name) : TacticM (Opt
   let steps := numeral c.library.library_simpSteps
   let mut tac ← `(tactic| simp (config := {maxSteps := $steps:num}) [*, $args,*])
   if c.methods.grind then tac ← `(tactic| $tac:tactic <;> grind (gen := $(numeral c.limits.grind_gen):num))
-  if ← attempt (do return (← evalTacticAt tac g.mvarId!).isEmpty) then
-    return some (← instantiateMVars g)
-  return none
+  return ← Portfolio.attempt do
+    unless (← evalTacticAt tac g.mvarId!).isEmpty do return none
+    return some g
 
 
 /-- Both sources feed the same replay pipeline. Never trust selector scores as evidence. -/
@@ -54,27 +54,20 @@ private def replay (c : Config) (t : Expr) (facts : List Fact) (r : IO.Ref Cache
       if names.isEmpty then break
       if let some p ← rewrite? c t (names.take size) then return some p
       if names.size <= size then break
-  let mut batch := facts
   let limit := min names.size l.library_applyLimit
-  for n in names, i in [:limit] do
-    if i >= l.library_reserveAfter && (← getMaxHeartbeats) != 0 &&
+  let mut start := 0
+  while start < limit do
+    if start >= l.library_reserveAfter && (← getMaxHeartbeats) != 0 &&
         (← getRemainingHeartbeats) < l.library_reserve * 1000 then break
+    let group := names.extract start (min limit (start + l.library_batch))
+    start := start + l.library_batch
     if l.library_apply && (!suggested || l.suggestions_apply) then
-      let f ← mkConstWithFreshMVarLevels n
-      let g ← mkFreshExprSyntheticOpaqueMVar t
-      if ← attempt do
-        for sub in ← g.mvarId!.apply f do
-          unless ← finish c sub do return false
-        return true
-      then
-        let p ← instantiateMVars g
-        if !p.hasMVar && !p.hasSorry then return some p
+      if let some p := (← Resolution.search c t facts group).1 then return some p
     if c.methods.specialize && (!suggested || l.suggestions_specialize) then
-      for p in ← cached c r n qs do
-        batch := ⟨← inferType p, p⟩ :: batch
-      if (i+1)%l.library_batch == 0 || i+1 == limit then
-        if let some p ← Portfolio.tryWith c t batch true then return some p
-        batch := facts
+      let mut batch := facts
+      for n in group do
+        for p in ← cached c r n qs do batch := ⟨← inferType p, p⟩ :: batch
+      if let some p ← Portfolio.tryWith c t batch true then return some p
   return none
 
 private def suggest (c : Config) (g : MVarId) : TacticM (Array Name) := do
@@ -90,55 +83,6 @@ private def suggest (c : Config) (g : MVarId) : TacticM (Array Name) := do
     if valid p.name && !names.contains p.name then names := names.push p.name
   return names.take limit
 
-/-- Matching the conclusion can get stuck on an overloaded operation:
-the action in a lemma may be multiplication in the goal. Try the goal's
-data variables in declaration order, without enumerating permutations. -/
-private def applyData? (t : Expr) (names : Array Name) : TacticM (Option Expr) := do
-  let mut xs := #[]
-  for d in ← getLCtx do
-    if d.isImplementationDetail || d.binderInfo.isInstImplicit || d.type.isSort ||
-        !t.containsFVar d.fvarId || (← isProp d.type) then continue
-    xs := xs.push d.toExpr
-  if xs.isEmpty then return none
-  for n in names do
-    if let some p ← Portfolio.attempt do
-      let e ← mkAppM n xs
-      if ← isDefEq (← inferType e) t then return some e
-      let rev ← e.applySymm
-      if ← isDefEq (← inferType rev) t then return some rev
-      return none
-    then return some p
-  return none
-
-/-- A cut has fixed universe levels. A named lemma, in contrast, can be used
-at different levels in each premise of a proof. Delay instantiation until
-the current subgoal is known, including when chaining two supplied lemmas. -/
-private def namedProof? (c : Config) (t : Expr) (names : Array Name) (facts : List Fact) :
-    TacticM (Option Expr) := do
-  if names.isEmpty then return none
-  if c.methods.solveByElim && c.limits.solveByElim_depth > 0 then
-    if t.isAppOf ``Eq || t.isAppOf ``Iff then
-      if let some p ← applyData? t names then return some p
-    let rules : List (Term.TermElabM Expr) := names.toList.map (fun n => liftM (mkConstWithFreshMVarLevels n)) ++
-      facts.filterMap (fun f => if f.proof.isConst then none else some (pure f.proof))
-    let cfg : Meta.SolveByElim.SolveByElimConfig := {
-      maxDepth := c.limits.solveByElim_depth + 1
-      constructor := c.methods.constructor
-      exfalso := false
-      allowSynthFailures := true
-    }
-    let solve (reverse : Bool) := Portfolio.attempt do
-      let root ← mkFreshExprSyntheticOpaqueMVar t
-      let goal ← if reverse then root.mvarId!.applySymm else pure root.mvarId!
-      let pending ← Meta.SolveByElim.solveByElim cfg rules (fun _ => do return (← getLocalHyps).toList) [goal]
-      unless pending.isEmpty do return none
-      return some root
-    if let some p ← solve false then return some p
-    if t.isAppOf ``Eq || t.isAppOf ``Iff then
-      if let some p ← solve true then return some p
-  if c.methods.simp then return ← rewrite? c t names
-  return none
-
 private def runStage (c : Config) (name : String) (t : Expr) (facts : List Fact)
     (r : IO.Ref Cache) (qs : Array Expr) : TacticM (Option Expr) := do
   let m := c.methods
@@ -150,21 +94,20 @@ private def runStage (c : Config) (name : String) (t : Expr) (facts : List Fact)
       for f in facts do
         let .const n _ := f.proof | continue
         unless names.contains n do names := names.push n
-      if c.advice.advice_universes && c.library.specialize_limit > 0 then
-        if let some p ← namedProof? c t names facts then return some p
+      if !names.isEmpty && c.advice.advice_universes && c.library.specialize_limit > 0 then
+        if let some p := (← Resolution.search c t facts).1 then return some p
+        if m.simp then
+          if let some p ← rewrite? c t names then return some p
       let mut more := []
       for n in names do
         for p in ← cached c r n qs do
           more := (⟨← inferType p,p⟩ : Fact) :: more
       if !more.isEmpty then return ← Portfolio.tryWith c t (more ++ facts) true
-  | "generalize" =>
-    if m.generalize && m.induction && (← generalize c g.mvarId!) then return some (← instantiateMVars g)
   | "skeleton" =>
-    if m.skeleton then
-      for (d,k) in c.skeleton.skeleton_steps do
-        let solved ← attempt (construct c r g.mvarId! d k)
-        c.event "skeleton" [("depthLimit", toJson d), ("nodes", toJson (← r.get).nodes)]
-        if solved then return some (← instantiateMVars g)
+    if m.skeleton && !(m.specialize && c.advice.advice_universes &&
+        c.library.specialize_limit > 0 && c.order.order_enhanced.contains "specialize" &&
+        facts.any (·.proof.isConst)) then
+      return (← Resolution.search c t facts).1
   | "library" =>
     if m.library then return ← replay c t facts r qs (← lookup c.library qs) false
   | "suggestions" =>
@@ -196,7 +139,7 @@ def searchWith (c : Config) (t : Expr) (facts : List Fact) (stats : IO.Ref (Nat 
     let s ← r.get
     stats.set (s.hits, s.calls)
     c.event "cache" [("hits", toJson s.hits), ("calls", toJson s.calls),
-      ("nodes", toJson s.nodes), ("specializations", toJson s.instances.size)]
+      ("specializations", toJson s.instances.size)]
 
 def search? (t : Expr) (facts : List Fact) (stats : IO.Ref (Nat × Nat)) : TacticM (Option Expr) := do
   searchWith (← Config.read (← getOptions)) t facts stats

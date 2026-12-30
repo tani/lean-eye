@@ -108,13 +108,13 @@ register_option eye.congr : Bool := {
   defValue := true
   descr := "Eye methods: congr (default true)"
 }
-register_option eye.natArithmetic : Bool := {
-  defValue := true
-  descr := "Eye methods: natArithmetic (default true)"
+register_option eye.resolution.only : Bool := {
+  defValue := false
+  descr := "Use resolution without auxiliary tactics, premise lookup or enumeration"
 }
-register_option eye.choice : Bool := {
-  defValue := true
-  descr := "Eye methods: choice (default true)"
+register_option eye.resolution.nodes : Nat := {
+  defValue := 256
+  descr := "Number of FIFO work items per resolution search slice"
 }
 register_option eye.discovery : Bool := {
   defValue := true
@@ -175,10 +175,6 @@ register_option eye.grind.finishGen : Nat := {
 register_option eye.solveByElim.depth : Nat := {
   defValue := 4
   descr := "Eye limits: solveByElim.depth (default 4)"
-}
-register_option eye.choice.depth : Nat := {
-  defValue := 8
-  descr := "Eye limits: choice.depth (default 8)"
 }
 register_option eye.congr.depth : Nat := {
   defValue := 1
@@ -328,10 +324,6 @@ register_option eye.suggestions.specialize : Bool := {
   defValue := true
   descr := "Eye library: suggestions.specialize (default true)"
 }
-register_option eye.skeleton.steps : String := {
-  defValue := "4:64,6:128"
-  descr := "Eye skeleton: skeleton.steps (default 4:64,6:128)"
-}
 register_option eye.skeleton.cases : Bool := {
   defValue := true
   descr := "Eye skeleton: skeleton.cases (default true)"
@@ -339,10 +331,6 @@ register_option eye.skeleton.cases : Bool := {
 register_option eye.skeleton.intro : Bool := {
   defValue := true
   descr := "Eye skeleton: skeleton.intro (default true)"
-}
-register_option eye.skeleton.witness : Bool := {
-  defValue := true
-  descr := "Eye skeleton: skeleton.witness (default true)"
 }
 register_option eye.skeleton.funext : Bool := {
   defValue := true
@@ -359,10 +347,6 @@ register_option eye.skeleton.constructor : Bool := {
 register_option eye.memo.success : Bool := {
   defValue := true
   descr := "Eye cache: memo.success (default true)"
-}
-register_option eye.memo.failure : Bool := {
-  defValue := true
-  descr := "Eye cache: memo.failure (default true)"
 }
 register_option eye.memo.specialize : Bool := {
   defValue := true
@@ -401,24 +385,24 @@ register_option eye.budget.extraLimit : Nat := {
   descr := "Eye budget: budget.extraLimit (default 150000)"
 }
 register_option eye.order.basic : String := {
-  defValue := "assumption,rfl,reflection,simp,ext,acRfl,elim,induction,omega,choice,nat,grind,finish,cases,splitInduction,parts"
-  descr := "Eye order: order.basic (default assumption,rfl,reflection,simp,ext,acRfl,elim,induction,omega,choice,nat,grind,finish,cases,splitInduction,parts)"
+  defValue := "assumption,rfl,reflection,simp,ext,acRfl,elim,induction,omega,grind,finish,cases,splitInduction,parts"
+  descr := "Eye order: basic portfolio"
 }
 register_option eye.order.cheap : String := {
   defValue := "assumption,rfl,reflection,simp,induction"
   descr := "Eye order: order.cheap (default assumption,rfl,reflection,simp,induction)"
 }
 register_option eye.order.enhanced : String := {
-  defValue := "specialize,generalize,skeleton,grindSuggestions,suggestions,library"
-  descr := "Eye order: order.enhanced (default specialize,generalize,skeleton,grindSuggestions,suggestions,library)"
+  defValue := "specialize,skeleton,grindSuggestions,suggestions,library"
+  descr := "Eye order: additional search"
 }
 register_option eye.order.finish : String := {
   defValue := "rfl,assumption,omega,grind"
   descr := "Eye order: order.finish (default rfl,assumption,omega,grind)"
 }
 register_option eye.order.skeleton : String := {
-  defValue := "cases,intro,witness,funext,congr,constructor"
-  descr := "Eye order: order.skeleton (default cases,intro,witness,funext,congr,constructor)"
+  defValue := "intro,cases,constructor,funext,congr"
+  descr := "Enabled structural rules in resolution"
 }
 
 end Eye

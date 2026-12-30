@@ -8,14 +8,11 @@ open Lean Meta Elab Tactic
 
 namespace Enhanced
 
-abbrev Key := Expr × Array FVarId
+/-- This table is scoped to one fixed query list, never to open subgoals. -/
 structure Cache where
-  failedLeaves : Std.HashSet Key := {}
-  proofs : Std.HashMap Key Expr := {}
   instances : Std.HashMap Name (Array Expr) := {}
   calls : Nat := 0
   hits : Nat := 0
-  nodes : Nat := 0
 
 def cached (c : Config) (r : IO.Ref Cache) (n : Name) (qs : Array Expr) : MetaM (Array Expr) := do
   r.modify fun s => {s with calls := s.calls + 1}
