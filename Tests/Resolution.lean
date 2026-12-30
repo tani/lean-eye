@@ -170,6 +170,14 @@ example (P Q : Prop) (_f : P → Q) (_g : Q → P) : True := by
   exact True.intro
 end
 
+-- Eliminating `unused` would silently add two binders and a universe to
+-- the definition, even though the proof of the field still typechecks.
+section
+variable {γ : Type u} {unused : Prod γ γ}
+private def paired (P : Prop) (p : P) : PLift (P ∧ P) := ⟨by eye⟩
+end
+example : ∀ P : Prop, P → PLift (P ∧ P) := @paired
+
 -- The same kernel boundary used by Eye must reject malformed or escaping terms.
 run_meta do
   let scope : Scope := ⟨← getEnv, {}, #[]⟩

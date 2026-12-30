@@ -31,17 +31,21 @@ private def changing (cfg : Config) (body : Expr) (major : FVarId) : MetaM (Arra
             out.modify (·.push id)
   return (← out.get).take cfg.limits.generalize_variables
 
-/-- Nonrecursive data may expose evidence even when absent from the
-target. Avoid unbounded splitting of unrelated recursive data. -/
+/-- Introduced data can expose evidence even when absent from the target.
+A speculative split on an unrelated section variable, however, would add
+that variable and its universe parameters to the enclosing definition. -/
 private def candidates (g : MVarId) : TacticM (Array (FVarId × InductiveVal)) := g.withContext do
   let body ← instantiateMVars (← g.getType)
   let ctx ← getLCtx
+  let sectionVars := (← readThe Term.Context).sectionFVars
   let mut ids := #[]
   for d in ctx do
     if d.isImplementationDetail || d.binderInfo.isInstImplicit || d.type.isSort then continue
     let .const n _ := (← whnf d.type).getAppFn | continue
     let some (.inductInfo info) := (← getEnv).find? n true | continue
-    if !info.isRec || (← isProp d.type) || body.containsFVar d.fvarId ||
+    let direct := body.containsFVar d.fvarId
+    if !direct && sectionVars.any (fun _ x => x == d.toExpr) then continue
+    if direct || !info.isRec || (← isProp d.type) ||
         ctx.any (fun other => other.fvarId != d.fvarId && other.type.containsFVar d.fvarId) then
       ids := ids.push (d.fvarId, info)
   return ids
