@@ -178,6 +178,18 @@ private def paired (P : Prop) (p : P) : PLift (P ∧ P) := ⟨by eye⟩
 end
 example : ∀ P : Prop, P → PLift (P ∧ P) := @paired
 
+section
+variable (P : Nat → Prop) (h : ∃ x, P x)
+include h
+private theorem included_exists : ∃ y, P y ∧ True := by eye
+end
+
+section
+variable (α : Type) (pair : α × α)
+include pair
+private theorem included_pair : Nonempty α := by eye
+end
+
 -- The same kernel boundary used by Eye must reject malformed or escaping terms.
 run_meta do
   let scope : Scope := ⟨← getEnv, {}, #[]⟩
